@@ -1,0 +1,36 @@
+# Working on Deck on a computer
+
+`-sim` plays a stand-in for Q2 Pod's player in the `-tmp` folder (the caps, state and queue files of
+[docs/firmware.md](docs/firmware.md), and answers to `.player` requests), on a real clock, with the
+songs of the `-card` folder. The whole API of [docs/api.md](docs/api.md) answers.
+
+```
+go run . -sim -card ~/Music -dir /tmp/deckdev/.deck -tmp /tmp/deckdev -port 8030 -web web
+```
+
+- It prints the sign-in address: `http://<ip>:8030/?k=<key>` (and the PIN). Open it once and the
+  cookie keeps the browser signed in; `http://localhost:8030/?k=<key>` works too. The key and PIN stay
+  in `/tmp/deckdev/.deck/config.json`.
+- `-web web` serves the page from the `web/` folder as it is on disk, so a reload shows an edit with no
+  rebuild. Without it the page built into the binary serves.
+- The first scan reads the whole card (a few seconds for 2,000 songs); its cache,
+  `/tmp/deckdev/.deck/library.cache`, makes the next start's index serve at once. Thumbnails are kept
+  in `/tmp/deckdev/.deck/art/`.
+- `-accent 447cdd` (Cobalt; any `rrggbb`) gives the simulated Q2 an accent colour. Without it the
+  state's `accent` is null, as from a Q2 Pod that doesn't give one, and the page draws in black and white.
+- The simulator also has a screen for `/api/screen`: Home (the wheel moves the selection, Centre or a
+  tap opens a row), a list of the library's albums (Centre or a tap plays one) and Now Playing (the
+  wheel turns the volume, a tap on the bar seeks), Return or a tap on the title bar going back. It goes
+  dark after 2 minutes without input, as the Q2's does; `wake` or any input lights it.
+- The simulator starts paused on the album in the middle of the library. It never stops by itself
+  (`-idle 15m` to try the idle stop).
+- Without `-sim` (and no firmware writing `-tmp`), `player` is false and the page browses only.
+
+Try it with curl:
+
+```
+K=<key>; C="Cookie: q2deck=$K"
+curl -H "$C" localhost:8030/api/info
+curl -N -H "$C" localhost:8030/api/events
+curl -H "$C" -H 'X-Q2: 1' -X POST localhost:8030/api/cmd -d '{"op":"toggle"}'
+```

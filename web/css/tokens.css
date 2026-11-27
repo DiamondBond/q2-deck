@@ -1,0 +1,113 @@
+/* Deck's design tokens. Flat: solid surfaces layered on the background, no gradients, gloss, glass or
+   blur; floating menus and sheets alone have a shadow. Light and dark follow the system unless one is
+   picked (theme.js sets data-theme). The accent is the Q2's (theme.js sets the --brand, --accent,
+   --accent-fill, --on-accent and --accent-soft below from it); without one, black and white: ink on
+   light, white on dark. Now Playing takes its colour from the art. */
+
+@property --np-bg {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #b8391a;
+}
+@property --brand { syntax: '<color>'; inherits: true; initial-value: #111111; }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #111111; }
+@property --accent-fill { syntax: '<color>'; inherits: true; initial-value: #111111; }
+@property --on-accent { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --accent-soft { syntax: '<color>'; inherits: true; initial-value: #e3e3e8; }
+
+:root {
+  color-scheme: light;
+  --bg: #f5f5f7;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --sidebar: #ececef;
+  --fill: #e9e9ee;
+  --fill-strong: #dcdce2;
+  --hover: rgba(0, 0, 0, .045);
+  --press: rgba(0, 0, 0, .08);
+  --line: #dedee3;
+  --line-soft: #ebebef;
+  --text: #121214;
+  --muted: #6b6b73;
+  --faint: #a1a1a9;
+  --brand: #111111;          /* graphics: icons, the scrubber, focus (3:1 on every surface) */
+  --accent: #111111;         /* text: links, the playing row (4.5:1) */
+  --accent-fill: #111111;    /* a button's background, --on-accent its text */
+  --on-accent: #ffffff;
+  --accent-soft: #e3e3e8;    /* a selected row */
+  --danger: #d0302a;
+  --ok: #1e9a52;
+  --warn: #a35f00;
+  --toast: #1d1d20;
+  --toast-text: #f5f5f7;
+  --tint: var(--brand);      /* lit controls; white within Now Playing */
+  --scrim: rgba(0, 0, 0, .32);
+  --shadow-menu: 0 12px 40px rgba(0, 0, 0, .16), 0 0 0 .5px rgba(0, 0, 0, .12);
+  --shadow-sheet: 0 -8px 40px rgba(0, 0, 0, .18);
+
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 16px;
+  --r-art: 8px;
+
+  --ease: cubic-bezier(.2, .8, .2, 1);       /* out: things arriving */
+  --ease-in-out: cubic-bezier(.45, 0, .2, 1);
+  --spring: cubic-bezier(.32, 1.25, .5, 1);  /* a press let go: a touch past, then back */
+  --t-fast: 150ms;
+  --t: 220ms;
+  --t-slow: 320ms;
+
+  --pad: max(16px, env(safe-area-inset-left));
+  --pad-r: max(16px, env(safe-area-inset-right));
+  --safe-b: env(safe-area-inset-bottom);
+  --safe-t: env(safe-area-inset-top);
+  --tabs-h: 56px;
+  --mini-h: 64px;
+  --bar-h: 0px;
+  --sidebar-w: 0px;
+  --panel-w: 0px;
+}
+
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --bg: #0b0b0d;
+  --surface: #161618;
+  --raised: #1f1f22;
+  --sidebar: #121214;
+  --fill: #232327;
+  --fill-strong: #303035;
+  --hover: rgba(255, 255, 255, .06);
+  --press: rgba(255, 255, 255, .1);
+  --line: #2a2a2f;
+  --line-soft: #1e1e22;
+  --text: #f4f4f6;
+  --muted: #9d9da6;
+  --faint: #66666e;
+  --brand: #f2f2f2;
+  --accent: #f2f2f2;
+  --accent-fill: #f2f2f2;
+  --on-accent: #000000;
+  --accent-soft: #2c2c31;
+  --danger: #ff6b5e;
+  --ok: #3ccf7a;
+  --warn: #f3b648;
+  --toast: #2c2c31;
+  --toast-text: #f5f5f7;
+  --scrim: rgba(0, 0, 0, .55);
+  --shadow-menu: 0 16px 48px rgba(0, 0, 0, .6), 0 0 0 .5px rgba(255, 255, 255, .12);
+  --shadow-sheet: 0 -8px 40px rgba(0, 0, 0, .5);
+}
+
+/* A new accent, and the playing song's colour, fade in. */
+:root {
+  transition: --brand 500ms linear, --accent 500ms linear, --accent-fill 500ms linear,
+    --on-accent 500ms linear, --accent-soft 500ms linear, --np-bg 700ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t: 0ms; --t-slow: 0ms; }
+}

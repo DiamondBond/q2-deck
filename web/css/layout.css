@@ -1,0 +1,192 @@
+/* The frame: a phone's tabs and mini player under the page; from 700px a sidebar and a player bar;
+   from 1100px room for Up Next or Lyrics beside the page. */
+
+.app {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-areas: "main" "mini" "tabs";
+}
+.sidebar { grid-area: side; display: none; }
+.main { grid-area: main; }
+.panel { grid-area: panel; }
+.bar { grid-area: bar; display: none; }
+.mini { grid-area: mini; }
+.tabs { grid-area: tabs; }
+
+.main {
+  position: relative;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding-top: calc(52px + var(--safe-t));
+}
+.main:focus { outline: none; }
+.view { min-height: 100%; }
+
+/* ---------- Phone: tabs ---------- */
+
+.tabs {
+  display: flex;
+  justify-content: space-around;
+  padding: 0 max(8px, env(safe-area-inset-right)) var(--safe-b) max(8px, env(safe-area-inset-left));
+  background: var(--surface);
+  border-top: .5px solid var(--line);
+}
+.tabs a {
+  flex: 1 1 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  height: var(--tabs-h);
+  color: var(--faint);
+  font-size: 10.5px; font-weight: 600; letter-spacing: .01em;
+  transition: color var(--t-fast);
+}
+.tabs a .i { width: 25px; height: 25px; }
+.tabs a[aria-current=page] { color: var(--brand); }
+.tabs a:active .i { transform: scale(.9); }
+.tabs a .i { transition: transform var(--t-fast) var(--ease); }
+
+/* ---------- Sidebar ---------- */
+
+.sidebar {
+  flex-direction: column;
+  min-height: 0;
+  background: var(--sidebar);
+  border-right: .5px solid var(--line);
+  padding: calc(14px + var(--safe-t)) 10px 10px max(10px, env(safe-area-inset-left));
+}
+.side-brand {
+  display: flex; align-items: center; gap: 10px;
+  padding: 4px 8px 14px;
+  font: 700 20px/1 var(--font-display);
+  letter-spacing: -.02em;
+}
+.side-search {
+  position: relative;
+  display: flex; align-items: center; gap: 6px;
+  height: 36px; padding: 0 8px 0 9px; margin-bottom: 10px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--muted);
+}
+.side-search:focus-within { box-shadow: 0 0 0 2px var(--brand); }
+.side-search input:focus-visible { outline: none; }
+.side-search .i { width: 17px; height: 17px; }
+.side-search input {
+  flex: 1; min-width: 0; height: 100%;
+  border: 0; background: none; padding: 0;
+  font-size: 15px; color: var(--text);
+}
+.side-search input::placeholder { color: var(--muted); }
+.side-search input::-webkit-search-cancel-button { display: none; }
+.side-search kbd { font-size: 11px; line-height: 16px; min-width: 18px; padding: 0 5px; background: var(--fill-strong); box-shadow: none; }
+.side-nav {
+  flex: 1; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 1px;
+  margin: 0 -4px; padding: 0 4px;
+  scrollbar-width: none;
+}
+.side-label {
+  padding: 14px 10px 6px;
+  font-size: 12px; font-weight: 600; color: var(--muted);
+}
+.side-label:first-child { padding-top: 4px; }
+.side-nav a, .side-foot a {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 34px; padding: 0 10px;
+  border-radius: 8px;
+  font-size: 14.5px; font-weight: 500;
+  color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.side-nav a .i, .side-foot a .i { width: 19px; height: 19px; color: var(--muted); stroke-width: 1.9; transition: color var(--t-fast); }
+.side-nav a:hover, .side-foot a:hover { background: var(--hover); }
+.side-nav a:active, .side-foot a:active { background: var(--press); }
+.side-nav a[aria-current=page], .side-foot a[aria-current=page] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.side-nav a[aria-current=page] .i, .side-foot a[aria-current=page] .i { color: var(--accent); }
+.side-pl a { font-weight: 400; }
+.side-foot {
+  display: flex; flex-direction: column; gap: 1px;
+  padding-top: 8px; margin-top: 8px;
+  border-top: .5px solid var(--line);
+}
+
+/* ---------- Tablet ---------- */
+
+@media (min-width: 700px) {
+  .app {
+    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas: "side main" "bar bar";
+    --sidebar-w: 220px;
+  }
+  .sidebar { display: flex; }
+  .bar { display: grid; }
+  .app > .mini, .app > .tabs { display: none; }
+}
+
+/* ---------- Desktop ---------- */
+
+@media (min-width: 1100px) {
+  .app {
+    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-areas: "side main" "bar bar";
+    --sidebar-w: 240px;
+  }
+  .app.with-panel {
+    grid-template-columns: 240px minmax(0, 1fr) 360px;
+    grid-template-areas: "side main panel" "bar bar bar";
+    --panel-w: 360px;
+  }
+  .app.with-panel .panel { display: flex; }
+}
+@media (min-width: 1600px) {
+  .app { grid-template-columns: 260px minmax(0, 1fr); --sidebar-w: 260px; }
+  .app.with-panel { grid-template-columns: 260px minmax(0, 1fr) 400px; --panel-w: 400px; }
+}
+
+/* ---------- The panel: Up Next or Lyrics ---------- */
+
+.panel {
+  display: none !important;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+  border-left: .5px solid var(--line);
+}
+@media (min-width: 1100px) {
+  .app.with-panel .panel { display: flex !important; }
+}
+.panel-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 14px 12px 10px 16px;
+}
+.panel-head .seg { flex: 1; }
+.panel-body {
+  position: relative;
+  flex: 1; min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ---------- The banner: the Q2 out of reach ---------- */
+
+.banner {
+  position: fixed; z-index: 60;
+  top: calc(10px + var(--safe-t)); left: 50%;
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 14px 8px 12px;
+  border-radius: 999px;
+  background: var(--toast); color: var(--toast-text);
+  font-size: 14px; font-weight: 600;
+  box-shadow: var(--shadow-menu);
+  animation: drop-in var(--t) var(--ease);
+}
+.banner .i { width: 18px; height: 18px; color: #ffd27a; }
+.banner.ok .i { color: #6fe39f; }
+@keyframes drop-in { from { transform: translate(-50%, -12px); opacity: 0; } }

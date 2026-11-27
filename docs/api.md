@@ -1,0 +1,174 @@
+# Deck's HTTP API
+
+The page (`web/`) talks to `q2-deck` on the Q2 over this API. It is plain HTTP and JSON on the LAN, open for other clients.
+
+## Signing in
+
+- `GET /?k=<key>`: the QR code's address. Sets the `q2deck` cookie (HttpOnly, SameSite=Strict) and redirects to `/`.
+- `POST /api/login` `{"pin":"123456"}`: the PIN on the Q2's screen. Sets the cookie. Ten wrong PINs lock it for a minute (429).
+- Every `/api/*` route but login answers 401 `{"error":"sign in"}` without the cookie.
+- Every request that isn't GET or HEAD must carry the header `X-Q2: 1` (400 without it).
+
+Errors are `{"error":"<sentence for a person>"}` with a 4xx/5xx status.
+
+## Info
+
+`GET /api/info`
+
+```json
+{
+  "name": "Deck", "version": "1.0.0",
+  "player": true,
+  "screen": true,
+  "library": {"state": "ready", "tracks": 1987, "albums": 160, "artists": 90, "scanned": 1987, "total": 1987, "etag": "\"a1b2\""}
+}
+```
+
+`player` is false when the firmware has no `player` interface (Deck then browses but can't play: the page says to update Q2 Pod). `library.state` is `scanning`, `ready` or `none` (no card).
+
+## Live state: `GET /api/events`
+
+Server-Sent Events. The first event is a full `state`; after that `patch` events carry only the top-level keys that changed. Every event's `id` is the state's version `v`, so a reconnect with `Last-Event-ID` gets the patches since, or a full `state` when that's simpler. A comment line every 15 s keeps proxies open.
+
+```
+event: state
+id: 41
+data: {"v":41, "connected":true, "playback":{...}, "track":{...}, ...}
+
+event: patch
+id: 42
+data: {"v":42, "playback":{"status":"paused","posMs":61200,"lenMs":241000}}
+
+event: library
+data: {"state":"scanning","scanned":800,"total":1987}
+```
+
+The state:
+
+```json
+{
+  "v": 42,
+  "connected": true,
+  "playback": {"status": "playing", "posMs": 61200, "lenMs": 241000, "owner": "player"},
+  "track": {
+    "id": "9f3c1a0b2d4e", "path": "Artist/Album/03 Song.flac",
+    "title": "Song", "artist": "Artist", "album": "Album", "albumArtist": "Artist",
+    "genre": "Rock", "track": 3, "disc": 1, "year": 2001,
+    "albumId": "77aa01bc", "artistId": "1b2c3d4e",
+    "art": "/api/art/album/77aa01bc",
+    "format": {"codec": "FLAC", "sampleRate": 44100, "bits": 16, "channels": 2, "kbps": 912}
+  },
+  "volume": {"level": 42, "max": 100},
+  "output": "jack",
+  "modes": {"shuffle": 0, "repeat": 2, "group": 0},
+  "heart": false,
+  "accent": "#447cdd",
+  "queue": {"hash": "c0ffee12", "pos": 2, "count": 14, "upNext": [3, 4, 5]}
+}
+```
+
+- `connected` is false when the firmware's state file is missing or stale; the rest is then the last known.
+- `posMs` is the position at the moment the event was sent. While `status` is `playing`, the page advances it on its own clock; any later event replaces it.
+- `track` is null when nothing is loaded. `path` is relative to the card's root. `art` is null when the song has none.
+- `upNext` is empty when the queue plays in its own order from `pos`.
+- `accent` is the Q2's accent colour, `#rrggbb` (Graphite's and Ivory's are greys); it comes again as a patch when it changes. null: the page draws in black and white (a Q2 Pod that doesn't give it).
+- A `library` event carries what `/api/info`'s `library` does (with `tracks`, `albums`, `artists` and `etag`); one comes first on every stream, then one as a scan counts (at most every half second) and as it ends. A new `etag` means the page reads `/api/library` again.
+
+## Commands: `POST /api/cmd`
+
+```json
+{"op": "seek", "ms": 90000}
+```
+
+Answer: `{"ok": true, "v": 43}` once the Q2 has taken it, or `{"ok": false, "error": "No output connected"}`. A command the Q2 didn't answer within 3 s is `{"ok": false, "error": "The Q2 didn't answer"}`, and on a firmware without the `player` interface every command is `{"ok": false, "error": "Update Q2 Pod to play from the phone"}`. An unknown op or a field out of range is a 400. Track ids not in the library are left out of `tracks` (at most 5,000 are sent).
+
+| `op` | Fields |
+| --- | --- |
+| `play`, `pause`, `toggle`, `next`, `prev` | |
+| `seek` | `ms` |
+| `volume` | `level` 0–100 |
+| `shuffle` | `mode` 0–4 |
+| `repeat` | `mode` 0–5 |
+| `heart` | `on` bool |
+| `jump` | `index`, a queue index |
+| `playNext` | `index`, a queue index |
+| `remove` | `index`, a queue index |
+| `play` with tracks | `tracks` (track ids, in order), `start` (index into them, default 0) |
+| `insert` | `tracks`, `where`: `next` or `end` |
+| `key` | `name` (`centre`, `return`, `play`, `next`, `prev`), optional `action` `down` or `up` (default a press) |
+| `wheel` | `ticks`, positive clockwise |
+| `touch` | `phase` `d`, `m` or `u`, `x` 0–374, `y` 0–319 |
+| `wake` | |
+
+Volume and seek may be sent often (a slider being dragged): Deck sends the Q2 only the latest.
+
+## The queue: `GET /api/queue`
+
+```json
+{"hash": "c0ffee12", "pos": 2, "count": 14, "items": [
+  {"i": 0, "id": "9f3c1a0b2d4e", "title": "Song", "artist": "Artist", "album": "Album", "ms": 241000, "art": "/api/art/album/77aa01bc"}
+]}
+```
+
+`count` is the queue's size, more than `items` holds when the firmware's list stops at 5,000. `id` is the library's track id, or null for a song outside the library. Titles come from the library when the song is in it. `ms` is 0 when unknown.
+
+## The library: `GET /api/library`
+
+The whole index, for the page to keep (IndexedDB) and search on its own. Sent gzipped, with an `ETag` that changes when the library does (`If-None-Match` gets a 304).
+
+```json
+{
+  "etag": "\"a1b2\"",
+  "artists": [{"id": "1b2c3d4e", "name": "Artist"}],
+  "albums": [{"id": "77aa01bc", "title": "Album", "artist": "Artist", "artistId": "1b2c3d4e", "year": 2001, "genre": "Rock", "art": true}],
+  "tracks": [{"id": "9f3c1a0b2d4e", "t": "Song", "a": "Artist", "al": 0, "n": 3, "d": 1, "ms": 241000, "y": 2001, "g": "Rock", "p": "Artist/Album/03 Song.flac"}]
+}
+```
+
+`tracks[].al` is an index into `albums`. Albums are by album artist and title (a folder's name for untagged songs), artists by album artist. Order: albums by artist then year then title, tracks by album, disc and track.
+
+`POST /api/library/rescan` looks at the card again (only what changed is read again); it answers `{"ok": true}` at once, and `library` events follow.
+
+## Pictures: `GET /api/art/album/<albumId>?s=<px>`
+
+JPEG. `s` is 96, 192, 384 or 768 (a square that size or smaller, never larger than the picture); without it, the picture as it is on the card. `GET /api/art/track/<trackId>?s=` is a song's own (its embedded picture first). Answers carry an `ETag` and `Cache-Control: private, max-age=31536000, immutable` when the URL has `&v=<etag>`, else `no-cache`. 404 when there is none.
+
+## Lyrics: `GET /api/lyrics/<trackId>`
+
+```json
+{"synced": true, "lines": [{"ms": 12300, "text": "First line"}]}
+```
+
+From the `.lrc` beside the song (`Song.lrc` or `Song.LRC`), else its lyrics tag. Unsynced lyrics are `{"synced": false, "lines": [{"ms": 0, "text": "…"}]}`, one line each. With none, `{"synced": false, "lines": []}`; 404 only for a song not in the library.
+
+## Folders: `GET /api/folders?path=<rel>`
+
+```json
+{"path": "Artist", "dirs": [{"name": "Album", "path": "Artist/Album", "art": "/api/art/folder?path=Artist%2FAlbum"}], "tracks": ["9f3c1a0b2d4e"]}
+```
+
+## Playlists
+
+- `GET /api/playlists`: `{"playlists": [{"id": "ab12", "name": "Road", "count": 31}]}`, the card's `.m3u` and `.m3u8` files.
+- `GET /api/playlists/<id>`: `{"id": "ab12", "name": "Road", "tracks": ["9f3c1a0b2d4e"]}` (songs not in the library left out).
+
+## The Q2's screen: `GET /api/screen`
+
+A live copy of the Q2's 375 × 320 screen, for a page that shows it and drives it with the `key`, `wheel`, `touch` and `wake` commands. `/api/info` has `"screen": true` when Deck can read the screen and the firmware takes input (caps word `input`).
+
+The answer is a stream (`application/octet-stream`, never ending) of frames, each a 20-byte header then `len` bytes of payload:
+
+```
+u8[4] "Q2SC", u8 kind, u8 flags, u16 reserved (0), u16 x, u16 y, u16 w, u16 h, u32 len  (little-endian)
+```
+
+| `kind` | Is |
+| --- | --- |
+| 1 | a key frame: the whole screen (x, y = 0, w × h = 375 × 320) |
+| 2 | a changed rectangle; several may come back to back for changes far apart |
+| 3 | the screen is off (`len` 0): show it dark until the next key frame |
+| 4 | a keep-alive (`len` 0), after 10 s with nothing else |
+
+A payload is the rectangle's pixels as RGB565, little-endian, row by row, compressed as `flags` says: 1 is raw deflate, each frame a stream of its own (`new DecompressionStream('deflate-raw')`); 0 would be uncompressed. The first frame is a key frame, and so is the first after a screen off and one every 10 s. Each rectangle is the difference from what this stream sent before, so a page that reads slowly gets fewer frames but never a wrong picture. At most `fps` frames a second (`?fps=`, 1–30, default 20), only when the screen changed; the screen is read only while a page watches. Errors: 400 for a bad `fps`, 503 when the screen can't be read or the firmware lacks `input`, or when four pages already watch.
+
+Input goes to the Q2 through `POST /api/cmd`'s `key`, `wheel`, `touch` and `wake`. Wheel ticks waiting to be sent add up into one command (to ±50), and of a touch's moves waiting to be sent only the latest goes; their order with everything else holds. Without the caps word `input` they answer `{"ok": false, "error": "Update Q2 Pod to drive its screen from the phone"}`.
