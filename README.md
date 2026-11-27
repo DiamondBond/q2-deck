@@ -1,3 +1,5 @@
+![Deck on a computer: the library's albums, with the player bar](docs/screens/desktop-dark-albums.png)
+
 Play [Q2 Pod](https://github.com/DiamondBond/q2-pod) from your phone, tablet or computer: what's playing with its cover and lyrics, play and pause, the side buttons, a seek bar and the volume, the queue, and the whole library on the card to browse and search, by album, artist, folder or playlist.
 
 A card app for the Shanling Q2. Install it from Q2 Pod's App Store, or unzip `deck.zip` at the card's root (it holds one folder, `.deck`). It then appears in Library → **Apps**.
@@ -34,7 +36,7 @@ On a Q2 Pod that takes input from card apps (the word `input` in `/tmp/q2-addon.
 
 ### The player interface
 
-Deck plays through Q2 Pod's player interface for card apps ([docs/firmware.md](docs/firmware.md)): a Q2 Pod with it lists the word `player` in `/tmp/q2-addon.caps`. Without it Deck still browses the library and shows covers and lyrics, but can't play, and the page says to update Q2 Pod.
+Deck plays through Q2 Pod's player interface for card apps ([docs/firmware.md](docs/firmware.md)): a Q2 Pod with it (1.9.6 or later) lists the word `player` in `/tmp/q2-addon.caps`. Without it Deck still browses the library and shows covers and lyrics, but can't play, and the page says to update Q2 Pod.
 
 ### For other apps
 
