@@ -1,32 +1,34 @@
-// The Q2 itself: its screen, live, in a flat drawing of the player, driven from here. Turn the wheel
-// (drag round the ring), press its centre (hold it for the hold menu) and its four buttons, touch the
-// screen. Keys while it has focus: ↑/↓ the wheel, Enter the centre (held, the hold), Esc or
-// Backspace Return, Space Play/Pause, ←/→ Previous/Next. D shows the stream's numbers.
+// The Q2 itself: its screen, live, in a flat drawing of the player, driven from here. Drag round the
+// ring to turn the wheel; its buttons (Return, Play/Pause, Previous, Next) and its centre go down when
+// pressed and up when let go, so the Q2 tells a press from a hold as it does under a finger. Touch
+// the screen to touch it; scroll over it to turn the wheel. Keys while it has focus are in the ?
+// sheet. D shows the stream's numbers.
 
-import { h, icon, setText, coarse, throttle } from '../dom.js';
+import { h, icon, setText } from '../dom.js';
 import { cmd } from '../api.js';
 import { player } from '../player.js';
 import { toast } from '../ui/toast.js';
 import { ScreenStream } from '../screen-stream.js';
-import { angleOf, WheelTracker, toScreen, ScrollTicks, SCREEN_W, SCREEN_H } from '../screen-core.js';
-import { page } from './common.js';
+import { toScreen, SCREEN_W, SCREEN_H } from '../screen-core.js';
+import { WheelMath, ScrollAccumulator } from '../wheel-math.js';
+import { InputQueue, HeldKeys } from '../screen-input.js';
 
-const HOLD_MS = 600;
-const TICKS_PER_TURN = 28;
-const BUTTONS = [
-  { key: 'return', label: 'Return', icon: 'back', at: 'top' },
-  { key: 'next', label: 'Next', icon: 'next', at: 'right' },
-  { key: 'play', label: 'Play/Pause', icon: 'playpause', at: 'bottom' },
-  { key: 'prev', label: 'Previous', icon: 'prev', at: 'left' },
-];
+const PER_TURN = 20;      // ticks a turn: one each 18°
+const DECIDE_MS = 120;    // a press on the ring waits this long to see if it's a turn
+const KEYS = { Enter: 'centre', Escape: 'return', Backspace: 'return', ' ': 'play', ArrowLeft: 'prev', ArrowRight: 'next' };
+
+// Which of the ring's buttons is at (x, y) from its centre: the quarter it's in.
+function buttonAt(x, y) {
+  if (Math.abs(y) >= Math.abs(x)) return y < 0 ? 'return' : 'play';
+  return x < 0 ? 'prev' : 'next';
+}
 
 export function q2View() {
-  const p = page({ title: 'Q2', large: false, cls: 'q2-page' });
-  p.bar.classList.add('scrolled', 'flat');
+  const el = h('div.page.q2-page');
 
   /* ---------- What's drawn ---------- */
 
-  const canvas = h('canvas.screen-canvas', { width: SCREEN_W, height: SCREEN_H, 'aria-label': "The Q2's screen. Tap or drag on it to touch it." , role: 'img' });
+  const canvas = h('canvas.screen-canvas', { width: SCREEN_W, height: SCREEN_H, role: 'img', 'aria-label': "The Q2's screen. Tap or drag on it to touch it." });
   const veilText = h('p.veil-t');
   const veilSub = h('p.veil-s');
   const wakeBtn = h('button.btn.veil-btn', { type: 'button', hidden: true }, icon('power'), 'Wake');
@@ -34,26 +36,17 @@ export function q2View() {
   const debug = h('pre.screen-debug', { hidden: true, 'aria-hidden': 'true' });
   const screen = h('div.screen', null, canvas, veil, debug);
 
-  const tickRing = h('div.wheel-ticks', { 'aria-hidden': 'true' },
-    Array.from({ length: TICKS_PER_TURN }, (_, i) => {
-      const d = h('i');
-      d.style.transform = `rotate(${(360 / TICKS_PER_TURN) * i}deg)`;
-      return d;
-    }));
-  const centre = h('button.wheel-centre', { type: 'button', 'aria-label': 'Centre button (hold for the hold menu)' });
-  const ringButtons = BUTTONS.map((b) => {
-    const el = h('button.wheel-btn', { type: 'button', class: b.at, 'aria-label': b.label, title: b.label, dataset: { key: b.key } },
-      b.icon === 'playpause' ? h('span.pp', null, icon('play'), icon('pause')) : icon(b.icon));
-    return el;
-  });
-  const wheel = h('div.wheel', { role: 'group', 'aria-label': 'Click wheel' }, tickRing, ringButtons, centre);
+  const labels = {};
+  for (const [name, at, label, glyph] of [['return', 'top', 'Return', 'back'], ['next', 'right', 'Next', 'next'], ['play', 'bottom', 'Play/Pause', null], ['prev', 'left', 'Previous', 'prev']]) {
+    labels[name] = h('button.wheel-btn', { type: 'button', class: at, 'aria-label': label, title: label, dataset: { key: name } },
+      glyph ? icon(glyph) : h('span.pp', null, icon('play'), icon('pause')));
+  }
+  const centre = h('button.wheel-centre', { type: 'button', 'aria-label': 'Centre button', dataset: { key: 'centre' } });
+  labels.centre = centre;
+  const wheel = h('div.wheel', { role: 'group', 'aria-label': 'Click wheel' }, Object.values(labels));
   const device = h('div.device', null, h('div.bezel', null, screen), h('div.wheel-wrap', null, wheel));
-
-  const hint = h('p.q2-hint', null, coarse.matches
-    ? 'Turn the wheel by dragging round it. Tap the screen to touch it.'
-    : 'Drag round the wheel or scroll over the screen to turn it. Keys: ↑ ↓ wheel · Enter centre · Esc return · Space play · ← → previous, next.');
-  const wrap = h('div.q2-wrap', { tabindex: '0', 'aria-label': 'The Q2. Arrow keys turn the wheel, Enter presses its centre, Escape is Return.' }, device, hint);
-  p.el.append(wrap);
+  const wrap = h('div.q2-wrap', { tabindex: '0', 'aria-label': 'The Q2. Arrow keys turn the wheel; Enter is the centre button, Escape Return. Press ? for all keys.' }, device);
+  el.append(wrap);
 
   /* ---------- The stream ---------- */
 
@@ -62,9 +55,7 @@ export function q2View() {
   let frame = 0;
   const stream = new ScreenStream({
     onState: (s) => { state = s; paintVeil(); },
-    onDraw: () => {
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; blit(); });
-    },
+    onDraw: () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; blit(); }); },
   });
 
   function blit() {
@@ -78,151 +69,133 @@ export function q2View() {
     const r = canvas.getBoundingClientRect();
     const dpr = Math.min(3, devicePixelRatio || 1);
     const w = Math.max(SCREEN_W, Math.round(r.width * dpr));
-    const hh = Math.round((w * SCREEN_H) / SCREEN_W);
     if (canvas.width !== w) {
       canvas.width = w;
-      canvas.height = hh;
+      canvas.height = Math.round((w * SCREEN_H) / SCREEN_W);
       if (stream.hasFrame) blit();
     }
   });
   ro.observe(canvas);
 
   function paintVeil() {
-    const info = player.info;
-    const unsupported = state === 'unsupported' || info?.screen === false;
+    const unsupported = state === 'unsupported' || player.info?.screen === false;
     screen.dataset.state = unsupported ? 'unsupported' : state;
     wakeBtn.hidden = state !== 'off' || unsupported;
-    if (unsupported) {
-      setText(veilText, 'Update Q2 Pod to see the Q2 here');
-      setText(veilSub, 'This Q2 Pod can’t share its screen yet. Update it, and its screen shows here to drive from this page.');
-    } else if (state === 'off') {
-      setText(veilText, 'The screen is off');
-      setText(veilSub, '');
-    } else if (state === 'busy') {
-      setText(veilText, 'The screen isn’t available');
-      setText(veilSub, stream.message || '');
-    } else if (state === 'lost') {
-      setText(veilText, 'Reconnecting…');
-      setText(veilSub, '');
-    } else {
-      setText(veilText, '');
-      setText(veilSub, '');
-    }
+    const [t, sub] = unsupported ? ['Update Q2 Pod to see the Q2 here', 'This Q2 Pod can’t share its screen yet. Update it, and its screen shows here to drive from this page.']
+      : state === 'off' ? ['The screen is off', '']
+        : state === 'busy' ? ['The screen isn’t available', stream.message || '']
+          : state === 'lost' ? ['Reconnecting…', ''] : ['', ''];
+    setText(veilText, t);
+    setText(veilSub, sub);
     device.classList.toggle('dim', unsupported);
   }
   paintVeil();
 
-  /* ---------- Sending input ---------- */
+  /* ---------- Input: in order, keys held as long as they're held ---------- */
 
-  const send = (op, fields) => {
+  const queue = new InputQueue((op, fields) => {
     stream.markInput();
-    cmd(op, fields).then((a) => { if (!a.ok) toast(a.error, 'warn'); });
-  };
-  const key = (name, action) => send('key', action ? { name, action } : { name });
-
-  // Wheel ticks gathered and sent at most every 40 ms.
-  let pending = 0;
-  const flush = throttle(() => {
-    if (!pending) return;
-    const ticks = pending;
-    pending = 0;
-    send('wheel', { ticks });
-  }, 40);
-  let ringAngle = 0;
-  const turn = (ticks) => {
-    if (!ticks) return;
-    pending += ticks;
-    flush();
-    ringAngle += ticks * (360 / TICKS_PER_TURN);
-    tickRing.style.transform = `rotate(${ringAngle}deg)`;
-    wheel.classList.remove('tick');
-    void wheel.offsetWidth;
-    wheel.classList.add('tick');
-    navigator.vibrate?.(3);
+    return cmd(op, fields);
+  }, (error) => toast(error, 'warn'));
+  const held = new HeldKeys(queue);
+  const press = (name) => { labels[name]?.classList.add('down'); held.down(name); };
+  const release = (name) => { labels[name]?.classList.remove('down'); held.up(name); };
+  const releaseAll = () => {
+    for (const b of Object.values(labels)) b.classList.remove('down');
+    held.releaseAll();
   };
 
-  wakeBtn.addEventListener('click', () => send('wake', {}));
+  // Ticks from the ring and from scrolling, summed and sent once a frame.
+  let ticks = 0;
+  let tickFrame = 0;
+  const scroll = new ScrollAccumulator({ per: 40, cap: 4 });
+  const flushTicks = () => {
+    tickFrame = 0;
+    const n = ticks + scroll.take();
+    ticks = 0;
+    if (n) queue.wheel(n);
+    if (scroll.sum && Math.abs(scroll.sum) >= scroll.per) tickFrame = requestAnimationFrame(flushTicks);
+  };
+  const addTicks = (n) => {
+    ticks += n;
+    if (!tickFrame) tickFrame = requestAnimationFrame(flushTicks);
+  };
 
-  // The ring: a drag round it turns the wheel; a tap on one of its buttons presses that button.
-  const tracker = new WheelTracker(TICKS_PER_TURN);
-  let drag = null;
+  wakeBtn.addEventListener('click', () => queue.wake());
+
+  // The ring: a turn, or a press of the button under the finger. A press waits DECIDE_MS (or until
+  // the finger lifts) to be sure it isn't the start of a turn; once down, the gesture is a hold and
+  // doesn't turn.
+  let math = null;
+  let g = null;
   wheel.addEventListener('pointerdown', (e) => {
-    if (e.button > 0 || e.target.closest('.wheel-centre')) return;
+    if (e.button > 0 || e.target.closest('.wheel-centre') || g) return;
     e.preventDefault();
     wheel.setPointerCapture(e.pointerId);
+    wrap.focus({ preventScroll: true });
     const r = wheel.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
-    const a = angleOf(e.clientX - cx, e.clientY - cy);
-    tracker.start(a);
-    drag = { id: e.pointerId, cx, cy, start: a, moved: 0, button: e.target.closest('.wheel-btn') };
-    drag.button?.classList.add('down');
-    wrap.focus({ preventScroll: true });
+    const cr = centre.getBoundingClientRect().width / 2;
+    math = new WheelMath({ perTurn: PER_TURN, deadZone: cr + 6, startPx: 8, alpha: 0.5, hysteresis: 0.3 });
+    const x = e.clientX - cx;
+    const y = e.clientY - cy;
+    math.start(x, y);
+    g = { id: e.pointerId, cx, cy, key: buttonAt(x, y), down: false };
+    g.timer = setTimeout(() => {
+      if (!g || math.started) return;
+      g.down = true;
+      press(g.key);
+    }, DECIDE_MS);
   });
   wheel.addEventListener('pointermove', (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const a = angleOf(e.clientX - drag.cx, e.clientY - drag.cy);
-    const before = tracker.last;
-    const ticks = tracker.move(a);
-    let d = a - before;
-    if (d > 180) d -= 360;
-    if (d < -180) d += 360;
-    drag.moved += Math.abs(d);
-    if (drag.moved > 10) {
-      drag.button?.classList.remove('down');
-      drag.button = null;
-      wheel.classList.add('turning');
-    }
-    turn(ticks);
+    if (!g || e.pointerId !== g.id || g.down) return;
+    const n = math.move(e.clientX - g.cx, e.clientY - g.cy);
+    if (math.started) clearTimeout(g.timer);
+    if (n) addTicks(n);
   });
-  const endDrag = (e, cancel) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const { button } = drag;
-    drag = null;
-    wheel.classList.remove('turning');
-    button?.classList.remove('down');
-    if (button && !cancel) key(button.dataset.key);
+  const endRing = (e, cancelled) => {
+    if (!g || e.pointerId !== g.id) return;
+    clearTimeout(g.timer);
+    const { key, down } = g;
+    if (down) release(key);
+    else if (math.started) addTicks(math.end());
+    else if (!cancelled) {
+      // A tap quicker than the wait: down, then up, in order.
+      labels[key].classList.add('down');
+      setTimeout(() => labels[key].classList.remove('down'), 120);
+      held.down(key);
+      held.up(key);
+    }
+    g = null;
   };
-  wheel.addEventListener('pointerup', (e) => endDrag(e, false));
-  wheel.addEventListener('pointercancel', (e) => endDrag(e, true));
-  // A ring button pressed from the keyboard (a pointer's press is the drag's, above).
-  for (const b of ringButtons) b.addEventListener('click', (e) => { if (e.detail === 0) key(b.dataset.key); });
+  wheel.addEventListener('pointerup', (e) => endRing(e, false));
+  wheel.addEventListener('pointercancel', (e) => endRing(e, true));
+  wheel.addEventListener('lostpointercapture', (e) => endRing(e, true));
 
-  // The centre: a tap presses; held 600 ms, it goes down until let go (the hold menu).
-  let hold = null;
-  const centreDown = () => {
-    if (hold) return;
-    centre.classList.add('down');
-    hold = { held: false, timer: setTimeout(() => {
-      if (!hold) return;
-      hold.held = true;
-      centre.classList.add('held');
-      navigator.vibrate?.(12);
-      key('centre', 'down');
-    }, HOLD_MS) };
-  };
-  const centreUp = (cancel = false) => {
-    if (!hold) return;
-    clearTimeout(hold.timer);
-    centre.classList.remove('down', 'held');
-    if (hold.held) key('centre', 'up');
-    else if (!cancel) key('centre');
-    hold = null;
-  };
+  // The centre: down while pressed.
+  let centreId = null;
   centre.addEventListener('pointerdown', (e) => {
     if (e.button > 0) return;
     e.preventDefault();
+    e.stopPropagation();
     centre.setPointerCapture(e.pointerId);
     wrap.focus({ preventScroll: true });
-    centreDown();
+    centreId = e.pointerId;
+    press('centre');
   });
-  centre.addEventListener('pointerup', () => centreUp(false));
-  centre.addEventListener('pointercancel', () => centreUp(true));
-  centre.addEventListener('click', (e) => { if (e.detail === 0) key('centre'); });
+  const endCentre = (e) => {
+    if (e.pointerId !== centreId) return;
+    centreId = null;
+    release('centre');
+  };
+  centre.addEventListener('pointerup', endCentre);
+  centre.addEventListener('pointercancel', endCentre);
+  centre.addEventListener('lostpointercapture', endCentre);
 
-  // The screen: touches in its own pixels; a mouse wheel or trackpad over it turns the wheel.
+  // The screen: touches in its own pixels, moves once a frame; scrolling over it turns the wheel.
   let touching = null;
-  const moveTouch = throttle((x, y) => { if (touching) send('touch', { phase: 'm', x, y }); }, 33);
+  let moveFrame = 0;
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button > 0 || screen.dataset.state === 'unsupported') return;
     e.preventDefault();
@@ -230,63 +203,67 @@ export function q2View() {
     wrap.focus({ preventScroll: true });
     const pt = toScreen(e.clientX, e.clientY, canvas.getBoundingClientRect());
     touching = { id: e.pointerId, ...pt };
-    send('touch', { phase: 'd', ...pt });
+    queue.touch('d', pt.x, pt.y);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!touching || e.pointerId !== touching.id) return;
     const pt = toScreen(e.clientX, e.clientY, canvas.getBoundingClientRect());
     if (pt.x === touching.x && pt.y === touching.y) return;
     Object.assign(touching, pt);
-    moveTouch(pt.x, pt.y);
+    if (!moveFrame) moveFrame = requestAnimationFrame(() => {
+      moveFrame = 0;
+      if (touching) queue.touch('m', touching.x, touching.y);
+    });
   });
   const endTouch = (e) => {
     if (!touching || e.pointerId !== touching.id) return;
-    moveTouch.flush();
-    const pt = toScreen(e.clientX, e.clientY, canvas.getBoundingClientRect());
+    const { x, y } = touching;
     touching = null;
-    send('touch', { phase: 'u', ...pt });
+    cancelAnimationFrame(moveFrame);
+    moveFrame = 0;
+    queue.touch('u', x, y);
   };
   canvas.addEventListener('pointerup', endTouch);
   canvas.addEventListener('pointercancel', endTouch);
-  const scroll = new ScrollTicks(50);
+  canvas.addEventListener('lostpointercapture', endTouch);
   screen.addEventListener('wheel', (e) => {
     e.preventDefault();
-    turn(scroll.add(e.deltaY, e.deltaMode));
+    scroll.add(e.deltaY, e.deltaMode);
+    if (!tickFrame) tickFrame = requestAnimationFrame(flushTicks);
   }, { passive: false });
 
-  // Keys while the Q2 has focus.
-  let enter = null;
+  // Keys while the Q2 has focus: down once (a key's auto-repeat ignored), up when let go. A focused
+  // ring button's own Enter or Space is that button.
+  const keyFor = (e) => {
+    const own = e.target.closest?.('.wheel-btn, .wheel-centre');
+    if (own && (e.key === 'Enter' || e.key === ' ')) return own.dataset.key;
+    return KEYS[e.key];
+  };
+  const onTab = (e) => { if (e.key === 'Tab') wrap.classList.add('kbd'); };
+  document.addEventListener('keydown', onTab);
+  wrap.addEventListener('pointerdown', () => wrap.classList.remove('kbd'));
   wrap.addEventListener('keydown', (e) => {
-    if (e.target !== wrap || e.altKey || e.ctrlKey || e.metaKey) return;
-    let done = true;
-    switch (e.key) {
-      case 'ArrowUp': turn(-1); break;
-      case 'ArrowDown': turn(1); break;
-      case 'ArrowLeft': key('prev'); break;
-      case 'ArrowRight': key('next'); break;
-      case 'Escape': case 'Backspace': key('return'); break;
-      case ' ': if (!e.repeat) key('play'); break;
-      case 'Enter':
-        if (!enter) {
-          enter = true;
-          centreDown();
-        }
-        break;
-      case 'd': case 'D': toggleDebug(); break;
-      default: done = false;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      addTicks(e.key === 'ArrowUp' ? -1 : 1);
+    } else if (e.key === 'd' || e.key === 'D') {
+      toggleDebug();
+    } else {
+      const name = keyFor(e);
+      if (!name) return;
+      if (!e.repeat) press(name);
     }
-    if (done) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
+    e.preventDefault();
+    e.stopPropagation();
   });
   wrap.addEventListener('keyup', (e) => {
-    if (e.key === 'Enter' && enter) {
-      enter = null;
-      centreUp(false);
-    }
+    const name = keyFor(e);
+    if (name) release(name);
   });
-  wrap.addEventListener('blur', () => { if (enter) { enter = null; centreUp(true); } });
+  // A hold the page can no longer see the end of is let go now.
+  wrap.addEventListener('focusout', (e) => { if (!wrap.contains(e.relatedTarget)) releaseAll(); });
+  addEventListener('blur', releaseAll);
+  addEventListener('pagehide', releaseAll);
 
   /* ---------- The debug overlay (D) ---------- */
 
@@ -306,23 +283,32 @@ export function q2View() {
   /* ---------- Running only while it shows ---------- */
 
   const onVisible = () => {
-    if (document.hidden) stream.stop();
-    else if (player.info?.screen !== false) stream.start();
+    if (document.hidden) {
+      releaseAll();
+      stream.stop();
+    } else if (player.info?.screen !== false) stream.start();
   };
   document.addEventListener('visibilitychange', onVisible);
   onVisible();
-  requestAnimationFrame(() => { if (!coarse.matches) wrap.focus({ preventScroll: true }); });
+  requestAnimationFrame(() => { if (matchMedia('(hover: hover) and (pointer: fine)').matches && el.isConnected) wrap.focus({ preventScroll: true }); });
 
   return {
-    el: p.el,
+    el,
+    title: 'Q2',
     onInfo: () => { paintVeil(); onVisible(); },
     destroy() {
+      releaseAll();
       stream.stop();
       ro.disconnect();
       clearInterval(debugTimer);
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(tickFrame);
+      cancelAnimationFrame(moveFrame);
+      clearTimeout(g?.timer);
       document.removeEventListener('visibilitychange', onVisible);
-      centreUp(true);
+      document.removeEventListener('keydown', onTab);
+      removeEventListener('blur', releaseAll);
+      removeEventListener('pagehide', releaseAll);
     },
   };
 }

@@ -232,42 +232,118 @@ async function screen() {
     await page.waitForTimeout(400);
     assert.ok((await print()).lit > 20, 'the picture is black');
   });
-  await step('screen: ↓ turns the wheel, and the picture changes', async () => {
+  await step('screen: ↓ (or ↑) turns the wheel, and the picture changes', async () => {
     await page.locator('.q2-wrap').focus();
-    const before = (await print()).h;
-    await page.keyboard.press('ArrowDown');
+    // Down, or up when the selection is already at the end of its list.
     let changed = false;
-    for (let i = 0; i < 20 && !changed; i++) {
-      await page.waitForTimeout(100);
-      changed = (await print()).h !== before;
+    for (const key of ['ArrowDown', 'ArrowUp']) {
+      const before = (await print()).h;
+      await page.keyboard.press(key);
+      for (let i = 0; i < 20 && !changed; i++) {
+        await page.waitForTimeout(100);
+        changed = (await print()).h !== before;
+      }
+      if (changed) break;
     }
     assert.ok(changed, 'the picture stayed');
   });
-  await step('screen: a drag round the ring turns it', async () => {
+  // What the page sent to /api/cmd, with when, and what came back.
+  const log = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/cmd') && r.method() === 'POST') {
+      const item = { ...JSON.parse(r.postData()), t: Date.now() };
+      log.push(item);
+      r.response().then(async (res) => { item.ok = (await res?.json().catch(() => ({})))?.ok; }).catch(() => {});
+    }
+  });
+  const keys = () => log.filter((c) => c.op === 'key').map((c) => `${c.name} ${c.action || 'press'}`);
+  const ringPoint = async (where) => {
+    const b = await page.locator('.wheel').boundingBox();
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    const r = b.width * 0.38;
+    return { top: [cx, cy - r], bottom: [cx, cy + r], left: [cx - r, cy], right: [cx + r, cy] }[where];
+  };
+  const settle = () => page.waitForTimeout(700);
+
+  for (const [where, name] of [['top', 'return'], ['bottom', 'play']]) {
+    await step(`screen: ${name} held on the ring: down, then up after the hold, in order`, async () => {
+      log.length = 0;
+      const [x, y] = await ringPoint(where);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.waitForTimeout(900);
+      await page.mouse.up();
+      await settle();
+      assert.deepEqual(keys(), [`${name} down`, `${name} up`]);
+      const [d, u] = log.filter((c) => c.op === 'key');
+      assert.ok(u.t - d.t >= 700, `held ${u.t - d.t} ms`);
+      assert.ok(d.ok && u.ok, 'the sim took both');
+    });
+  }
+  await step('screen: a quick tap on Next is down then up', async () => {
+    log.length = 0;
+    const [x, y] = await ringPoint('right');
+    await page.mouse.click(x, y);
+    await settle();
+    assert.deepEqual(keys(), ['next down', 'next up']);
+  });
+  await step('screen: the centre held: down, then up', async () => {
+    log.length = 0;
+    const b = await page.locator('.wheel-centre').boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(800);
+    assert.ok(await page.locator('.wheel-centre.down').count());
+    await page.mouse.up();
+    await settle();
+    assert.deepEqual(keys(), ['centre down', 'centre up']);
+    assert.equal(await page.locator('.wheel .down').count(), 0);
+  });
+  await step('screen: Esc and Backspace held: one down (auto-repeat ignored), then up', async () => {
+    for (const k of ['Escape', 'Backspace']) {
+      log.length = 0;
+      await page.locator('.q2-wrap').focus();
+      await page.keyboard.down(k);
+      await page.waitForTimeout(300);
+      await page.keyboard.down(k); // auto-repeat
+      await page.waitForTimeout(500);
+      await page.keyboard.up(k);
+      await settle();
+      assert.deepEqual(keys(), ['return down', 'return up'], k);
+    }
+  });
+  await step('screen: a drag round the ring turns it, and presses no key', async () => {
+    log.length = 0;
     const box = await page.locator('.wheel').boundingBox();
     const cx = box.x + box.width / 2;
     const cy = box.y + box.height / 2;
     const r = box.width * 0.4;
     await page.mouse.move(cx, cy - r);
     await page.mouse.down();
-    for (let a = 0; a <= 180; a += 10) {
+    for (let a = 0; a <= 180; a += 6) {
       const t = (a * Math.PI) / 180;
       await page.mouse.move(cx + r * Math.sin(t), cy - r * Math.cos(t));
-      await page.waitForTimeout(10);
+      await page.waitForTimeout(16);
     }
     await page.mouse.up();
-    await page.waitForTimeout(500);
-    const deg = await page.evaluate(() => getComputedStyle(document.querySelector('.wheel-ticks')).transform);
-    assert.notEqual(deg, 'none');
+    await settle();
+    assert.deepEqual(keys(), []);
+    const total = log.filter((c) => c.op === 'wheel').reduce((n, c) => n + c.ticks, 0);
+    assert.ok(total >= 9 && total <= 10, `half a turn: ${total} ticks`);
   });
-  await step('screen: the centre held sends down, then up', async () => {
-    const box = await page.locator('.wheel-centre').boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await step('screen: a hold is let go when the page is left', async () => {
+    log.length = 0;
+    const [x, y] = await ringPoint('top');
+    await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.waitForTimeout(800);
-    assert.ok(await page.locator('.wheel-centre.held').count());
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { location.hash = '#/albums'; });
+    await settle();
     await page.mouse.up();
-    assert.equal(await page.locator('.wheel-centre.held').count(), 0);
+    assert.deepEqual(keys(), ['return down', 'return up']);
+    await page.goto(`${URL0}/#/q2`);
+    await live();
   });
   await step('screen: a touch reaches the screen', async () => {
     const box = await page.locator('.screen-canvas').boundingBox();

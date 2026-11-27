@@ -284,6 +284,8 @@
 .dlg h2 { font: 700 20px/1.2 var(--font-display); letter-spacing: -.01em; margin-bottom: 14px; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; align-items: center; font-size: 14.5px; }
 .keys dt { text-align: right; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.keys-sub { margin: 20px 0 10px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.dlg { max-height: calc(100vh - 32px); overflow-y: auto; }
 .dlg-buttons { display: flex; justify-content: flex-end; margin-top: 20px; }
 
 /* ---------- Signing in ---------- */

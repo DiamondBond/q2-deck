@@ -1,5 +1,5 @@
 // The Q2's screen stream (docs/api.md, "The Q2's screen"): frames cut from the bytes as they come,
-// RGB565 pixels made RGBA, and a click wheel's turning made ticks. Pure.
+// RGB565 pixels made RGBA, a point on it in the Q2's pixels. Pure.
 
 export const SCREEN_W = 375;
 export const SCREEN_H = 320;
@@ -70,60 +70,9 @@ export function rgb565ToRgba(src, dst) {
   return n;
 }
 
-// A pointer at (x, y) from the wheel's centre: its angle, degrees clockwise from the top.
-export function angleOf(x, y) {
-  return ((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360;
-}
-
-// The click wheel's turning: angles fed in as a finger goes round, whole ticks out (positive
-// clockwise), the fraction kept for the next move. `perTurn` ticks a full turn.
-export class WheelTracker {
-  constructor(perTurn = 28) {
-    this.step = 360 / perTurn;
-    this.last = null;
-    this.rest = 0;
-  }
-
-  start(angle) {
-    this.last = angle;
-    this.rest = 0;
-  }
-
-  // Ticks for the move to `angle`.
-  move(angle) {
-    if (this.last == null) {
-      this.start(angle);
-      return 0;
-    }
-    let d = angle - this.last;
-    if (d > 180) d -= 360;
-    if (d < -180) d += 360;
-    this.last = angle;
-    this.rest += d / this.step;
-    const ticks = this.rest > 0 ? Math.floor(this.rest + 1e-9) : Math.ceil(this.rest - 1e-9);
-    this.rest -= ticks;
-    return ticks;
-  }
-}
-
 // A screen's point (client pixels in its box `rect`) as the Q2's pixel, held to the screen.
 export function toScreen(clientX, clientY, rect) {
   const x = Math.floor(((clientX - rect.left) / rect.width) * SCREEN_W);
   const y = Math.floor(((clientY - rect.top) / rect.height) * SCREEN_H);
   return { x: Math.max(0, Math.min(SCREEN_W - 1, x)), y: Math.max(0, Math.min(SCREEN_H - 1, y)) };
-}
-
-// Wheel deltas (a mouse's or a trackpad's) summed into ticks: one per `per` pixels.
-export class ScrollTicks {
-  constructor(per = 50) {
-    this.per = per;
-    this.sum = 0;
-  }
-
-  add(deltaY, deltaMode = 0) {
-    this.sum += deltaMode === 1 ? deltaY * (this.per / 3) : deltaMode === 2 ? deltaY * this.per * 4 : deltaY;
-    const ticks = this.sum > 0 ? Math.floor(this.sum / this.per) : Math.ceil(this.sum / this.per);
-    this.sum -= ticks * this.per;
-    return ticks;
-  }
 }

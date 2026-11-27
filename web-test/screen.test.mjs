@@ -1,7 +1,7 @@
 // node --test web-test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHeader, FrameReader, rgb565ToRgba, angleOf, WheelTracker, toScreen, ScrollTicks, KIND, HEADER } from '../web/js/screen-core.js';
+import { parseHeader, FrameReader, rgb565ToRgba, toScreen, KIND, HEADER } from '../web/js/screen-core.js';
 
 function frame({ kind = 2, flags = 1, x = 0, y = 0, w = 0, h = 0, payload = new Uint8Array(0) }) {
   const out = new Uint8Array(HEADER + payload.length);
@@ -67,41 +67,10 @@ test('RGB565 to RGBA', () => {
   assert.deepEqual([...dst], [255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]);
 });
 
-test('angles: clockwise from the top', () => {
-  assert.equal(Math.round(angleOf(0, -1)), 0);
-  assert.equal(Math.round(angleOf(1, 0)), 90);
-  assert.equal(Math.round(angleOf(0, 1)), 180);
-  assert.equal(Math.round(angleOf(-1, 0)), 270);
-});
-
-test('wheel: a full turn is perTurn ticks, either way, across 0°', () => {
-  const w = new WheelTracker(28);
-  w.start(350);
-  let sum = 0;
-  for (let a = 350; a <= 350 + 360; a += 5) sum += w.move(a % 360);
-  assert.equal(sum, 28);
-  w.start(10);
-  sum = 0;
-  for (let a = 10; a >= 10 - 360; a -= 7) sum += w.move((a + 360) % 360);
-  assert.ok(sum <= -27 && sum >= -28, String(sum));
-  // A jitter back and forth under a step sends nothing.
-  w.start(100);
-  assert.equal(w.move(105) + w.move(98) + w.move(104), 0);
-});
-
 test('screen points held to the screen', () => {
   const rect = { left: 10, top: 20, width: 750, height: 640 };
   assert.deepEqual(toScreen(10, 20, rect), { x: 0, y: 0 });
   assert.deepEqual(toScreen(760, 660, rect), { x: 374, y: 319 });
   assert.deepEqual(toScreen(385, 340, rect), { x: 187, y: 160 });
   assert.deepEqual(toScreen(-50, 9999, rect), { x: 0, y: 319 });
-});
-
-test('scroll deltas into ticks', () => {
-  const s = new ScrollTicks(50);
-  assert.equal(s.add(30), 0);
-  assert.equal(s.add(30), 1);
-  assert.equal(s.add(-120), -2);
-  assert.equal(s.add(1, 1) + s.add(1, 1) + s.add(1, 1), 0); // three lines: 50 px less the -10 left
-  assert.equal(s.add(1, 1), 1);
 });

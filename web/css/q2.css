@@ -1,42 +1,49 @@
-/* The Q2 page: the player drawn flat, its live screen above its click wheel. */
+/* The Q2 page: the player drawn flat, its live screen above its click wheel. The device is dark in
+   either theme, as the Q2 is; the wheel is matte with its labels pressed into it, and a press only
+   darkens the part pressed. */
 
-.q2-page { display: flex; flex-direction: column; }
-.page-bar.flat { border-bottom-color: transparent; }
+.q2-page {
+  display: flex; flex-direction: column;
+  padding-top: calc(16px + var(--safe-t));
+}
 .q2-wrap {
   container-type: inline-size;
   flex: 1;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 18px;
-  padding: 4px 0 12px;
+  padding: 8px 0 24px;
   outline: none;
 }
-.q2-wrap:focus-visible .device { box-shadow: 0 0 0 3px var(--accent-soft); }
+/* A ring round the device only when Tab brought the focus here, not when the page gave it. */
+.q2-wrap.kbd:focus-visible .device { outline: 2px solid var(--faint); outline-offset: 4px; }
 
 .device {
-  --body: #d4d4d9;
-  --wheel: #e9e9ed;
-  --wheel-ink: #55555c;
-  --dot: rgba(0, 0, 0, .14);
-  /* As wide as fits: the page's width, and its height less the bars (the device is ~1.5 × as tall). */
-  --w: min(100cqw, 460px, calc((100dvh - 250px) / 1.52));
+  --body: #1c1c1e;
+  --ring: #2a2a2d;
+  --centre: #222225;
+  --label: #6a6a70;
+  --pressed: rgba(0, 0, 0, .28);
+  /* As wide as fits: the page's width, and its height less the bars (the device is ~1.52 × as tall). */
+  --w: min(100cqw, 460px, calc((100dvh - 200px) / 1.52));
   width: var(--w);
   min-width: 260px;
   padding: calc(var(--w) * .065) calc(var(--w) * .065) 0;
   border-radius: calc(var(--w) * .085);
   background: var(--body);
-  transition: box-shadow var(--t-fast), opacity var(--t);
+  transition: opacity var(--t);
 }
 :root[data-theme=dark] .device {
-  --body: #2b2b30;
-  --wheel: #38383e;
-  --wheel-ink: #c4c4cc;
-  --dot: rgba(255, 255, 255, .16);
+  --body: #161618;
+  --ring: #262628;
+  --centre: #1e1e20;
+  --label: #5e5e64;
 }
-.bezel { padding: calc(var(--w) * .028); border-radius: calc(var(--w) * .035); background: #050506; }
+/* On the light page, a hairline holds the dark device's edge no differently than the art's. */
+:root[data-theme=light] .device { box-shadow: 0 0 0 .5px rgba(0, 0, 0, .2); }
+.bezel { padding: calc(var(--w) * .028); border-radius: calc(var(--w) * .035); background: #000; }
 .screen {
   position: relative;
   aspect-ratio: 375 / 320;
-  border-radius: 5px;
+  border-radius: 4px;
   overflow: hidden;
   background: #000;
   isolation: isolate;
@@ -58,9 +65,9 @@
 .screen[data-state=off] .screen-veil,
 .screen[data-state=lost] .screen-veil,
 .screen[data-state=busy] .screen-veil,
-.screen[data-state=unsupported] .screen-veil { display: grid; background: rgba(0, 0, 0, .55); }
+.screen[data-state=unsupported] .screen-veil { display: grid; background: rgba(0, 0, 0, .6); }
 .screen[data-state=connecting] .screen-veil { display: grid; background: #0e0e10; animation: sk-pulse 1.4s ease-in-out infinite alternate; }
-.screen[data-state=off] .screen-canvas, .screen[data-state=lost] .screen-canvas, .screen[data-state=busy] .screen-canvas { opacity: .35; filter: grayscale(.6); }
+.screen[data-state=off] .screen-canvas, .screen[data-state=lost] .screen-canvas, .screen[data-state=busy] .screen-canvas { opacity: .3; filter: grayscale(.6); }
 .screen[data-state=unsupported] .screen-veil { background: #0e0e10; }
 .veil-box { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 280px; }
 .veil-t { font: 650 17px/1.3 var(--font-display); }
@@ -71,85 +78,54 @@
 .screen-debug {
   position: absolute; left: 6px; top: 6px; margin: 0;
   padding: 5px 7px; border-radius: 6px;
-  background: rgba(0, 0, 0, .7); color: #9ef0b4;
+  background: rgba(0, 0, 0, .7); color: #e6e6e6;
   font: 600 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   pointer-events: none;
 }
-.device.dim .wheel-wrap { opacity: .4; pointer-events: none; }
+.device.dim .wheel-wrap { opacity: .45; pointer-events: none; }
 
 /* ---------- The click wheel ---------- */
 
-.wheel-wrap { display: grid; place-items: center; padding: calc(var(--w) * .08) 0 calc(var(--w) * .09); transition: opacity var(--t); }
+.wheel-wrap { display: grid; place-items: center; padding: calc(var(--w) * .085) 0 calc(var(--w) * .095); transition: opacity var(--t); }
 .wheel {
   position: relative;
   width: 66%;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: var(--wheel);
-  color: var(--wheel-ink);
+  background: var(--ring);
   touch-action: none;
-  cursor: grab;
+  cursor: pointer;
   -webkit-user-select: none; user-select: none;
   -webkit-touch-callout: none;
-}
-.wheel.turning { cursor: grabbing; }
-.wheel::after {
-  content: ""; position: absolute; inset: -3px; border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--brand);
-  opacity: 0;
-  pointer-events: none;
-}
-.wheel.turning::after { opacity: .35; }
-.wheel.tick::after { animation: tick 160ms ease-out; }
-@keyframes tick { 0% { opacity: .9; } 100% { opacity: .35; } }
-.wheel-ticks { position: absolute; inset: 0; transition: transform 90ms var(--ease); pointer-events: none; }
-.wheel-ticks i {
-  position: absolute; left: 50%; top: 0;
-  width: 2px; height: 50%; margin-left: -1px;
-  transform-origin: 50% 100%;
-}
-.wheel-ticks i::before {
-  content: ""; position: absolute; left: -1px; top: 3.5%;
-  width: 4px; height: 4px; border-radius: 50%;
-  background: var(--dot);
 }
 .wheel-btn {
   position: absolute;
   display: grid; place-items: center;
-  width: 24%; height: 24%;
+  width: 26%; height: 26%;
   border-radius: 50%;
-  color: inherit;
-  transition: transform var(--t-fast) var(--ease), color var(--t-fast), background var(--t-fast);
+  color: var(--label);
+  transition: background 90ms linear;
 }
-.wheel-btn .i { width: 22px; height: 22px; }
-.wheel-btn.top { top: 3%; left: 38%; }
-.wheel-btn.bottom { bottom: 3%; left: 38%; }
-.wheel-btn.left { left: 3%; top: 38%; }
-.wheel-btn.right { right: 3%; top: 38%; }
-.wheel-btn.down { transform: scale(.88); color: var(--brand); background: var(--dot); }
+.wheel-btn .i { width: 17px; height: 17px; stroke-width: 2.2; }
+.wheel-btn.top { top: 3%; left: 37%; }
+.wheel-btn.bottom { bottom: 3%; left: 37%; }
+.wheel-btn.left { left: 3%; top: 37%; }
+.wheel-btn.right { right: 3%; top: 37%; }
+.wheel-btn.down { background: var(--pressed); }
 .wheel-btn .pp { display: flex; gap: 1px; }
-.wheel-btn .pp .i { width: 15px; height: 15px; }
+.wheel-btn .pp .i { width: 12px; height: 12px; }
+.wheel-btn:focus-visible, .wheel-centre:focus-visible { outline: 2px solid var(--label); outline-offset: -2px; }
 .wheel-centre {
-  position: absolute; inset: 31%;
+  position: absolute; inset: 32%;
   border-radius: 50%;
-  background: var(--body);
-  box-shadow: 0 0 0 1px var(--dot);
-  transition: transform var(--t-fast) var(--ease), background var(--t-fast), box-shadow var(--t);
-  cursor: pointer;
+  background: var(--centre);
+  transition: background 90ms linear;
 }
-.wheel-centre.down { transform: scale(.95); background: color-mix(in srgb, var(--body) 86%, #000); }
-:root[data-theme=dark] .wheel-centre.down { background: color-mix(in srgb, var(--body) 80%, #fff); }
-.wheel-centre.held { box-shadow: 0 0 0 3px var(--brand); }
-@media (hover: hover) {
-  .wheel-btn:hover { color: var(--text); }
-}
+.wheel-centre.down { background: color-mix(in srgb, var(--centre) 75%, #000); }
 
-.q2-hint { max-width: 460px; text-align: center; font-size: 13px; line-height: 1.45; color: var(--muted); }
 @media (max-width: 699px) {
-  .q2-wrap { justify-content: flex-start; gap: 12px; padding-top: 0; }
-  .device { --w: min(100cqw, calc((100dvh - 230px - var(--safe-b) - var(--safe-t)) / 1.52)); }
-  .wheel-btn .i { width: 20px; height: 20px; }
-}
-@media (max-height: 640px) {
-  .q2-hint { display: none; }
+  .q2-page { padding-top: calc(10px + var(--safe-t)); }
+  .q2-wrap { justify-content: flex-start; padding-top: 0; }
+  .device { --w: min(100cqw, calc((100dvh - 190px - var(--safe-b) - var(--safe-t)) / 1.52)); }
+  .wheel-btn .i { width: 16px; height: 16px; }
 }

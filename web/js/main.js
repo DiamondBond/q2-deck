@@ -79,7 +79,7 @@ function mount(route, direction = 'replace') {
     // A result picked from the sidebar's box: the keys are the page's again.
     if (document.activeElement === $('sideSearch')) main.focus({ preventScroll: true });
   }
-  const title = mounted.el.querySelector('.page-title, .hero-title')?.textContent;
+  const title = mounted.title || mounted.el.querySelector('.page-title, .hero-title')?.textContent;
   document.title = title && route.name !== 'home' ? `${title} — Deck` : 'Deck';
 }
 
