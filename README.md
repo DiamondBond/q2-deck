@@ -1,5 +1,11 @@
 ![Deck on a computer: the library's albums, with the player bar](docs/screens/desktop-dark-albums.png)
 
+<p>
+  <img src="docs/phone-album.jpg" width="32%" alt="Deck on a phone: an album, its song playing">
+  <img src="docs/phone-q2.jpg" width="32%" alt="Deck on a phone: the Q2's own screen, live, above its click wheel">
+  <img src="docs/phone-settings.jpg" width="32%" alt="Deck on a phone: Settings, following the Q2's Cobalt accent">
+</p>
+
 Play [Q2 Pod](https://github.com/DiamondBond/q2-pod) from your phone, tablet or computer: what's playing with its cover and lyrics, play and pause, the side buttons, a seek bar and the volume, the queue, and the whole library on the card to browse and search, by album, artist, folder or playlist.
 
 A card app for the Shanling Q2. Install it from Q2 Pod's App Store, or unzip `deck.zip` at the card's root (it holds one folder, `.deck`). It then appears in Library → **Apps**.
