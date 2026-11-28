@@ -17,7 +17,7 @@ Errors are `{"error":"<sentence for a person>"}` with a 4xx/5xx status.
 
 ```json
 {
-  "name": "Deck", "version": "1.0.0",
+  "name": "Deck", "version": "1.1.0",
   "player": true,
   "screen": true,
   "library": {"state": "ready", "tracks": 1987, "albums": 160, "artists": 90, "scanned": 1987, "total": 1987, "etag": "\"a1b2\""}
