@@ -62,6 +62,7 @@ type Sim struct {
 	shuffle  int
 	repeat   int
 	hearts   map[string]bool
+	mixes    []standInMix // the Mixtape stand-in's Recent Mixes (mixtape.go)
 	lastSeq  string
 	written  string // the state file's text as last written
 	queueFor string // the queue hash the queue file was last written for
