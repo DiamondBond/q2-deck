@@ -1,4 +1,4 @@
-![Deck on a computer: the library's albums, with the player bar](docs/screens/desktop-dark-albums.png)
+![Deck on a computer: the library's albums, then Up Next open beside them, then the Q2's own screen above its click wheel, each fading into the next, the player bar below](docs/screens/screens.svg)
 
 <p>
   <img src="docs/phone-album.jpg" width="32%" alt="Deck on a phone: an album, its song playing">
