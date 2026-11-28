@@ -17,18 +17,21 @@ import { queueView } from './views/queue.js';
 import { settingsView } from './views/settings.js';
 import { setAccent } from './accent.js';
 import { q2View } from './views/q2.js';
+import { eqView, checkEQ } from './views/eq.js';
 
 const VIEWS = {
   home, albums, album, artists, artist, artistSongs, songs, genres, genre, folders, playlists, playlist,
   search: searchView, queue: queueView, settings: settingsView, q2: q2View,
+  eq: eqView,
 };
 
 const NAV = {
   home: 'albums', albums: 'albums', album: 'albums', artists: 'artists', artist: 'artists', artistSongs: 'artists',
   songs: 'songs', genres: 'genres', genre: 'genres', folders: 'folders', playlists: 'playlists', playlist: 'playlists',
   search: 'search', queue: 'queue', settings: 'settings', q2: 'q2',
+  eq: 'eq',
 };
-const TAB = { search: 'search', queue: 'queue', settings: 'settings', q2: 'q2' };
+const TAB = { search: 'search', queue: 'queue', settings: 'settings', q2: 'q2', eq: 'settings' };
 
 /* ---------- Pages ---------- */
 
@@ -244,6 +247,7 @@ async function start() {
   initPlayerUI();
   wireSidebarSearch();
   document.addEventListener('keydown', onKey);
+  const eqChecked = checkEQ(); // known before the first page, which may be EQ's
 
   // Asks for the PIN first, when it's needed: nothing else goes until it's in.
   try {
@@ -281,6 +285,7 @@ async function start() {
       loadPlaylistsSide();
     }
   });
+  await eqChecked;
   startRouter(mount);
   loadLibrary().then(() => {
     // Not loaded at all (an error): the page shows why.

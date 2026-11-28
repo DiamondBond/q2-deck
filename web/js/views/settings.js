@@ -8,6 +8,7 @@ import { number } from '../format.js';
 import { accentName } from '../accent-core.js';
 import { q2Accent, followingAccent, followAccent } from '../accent.js';
 import { page } from './common.js';
+import { eq } from './eq.js';
 
 const OUTPUTS = { jack: 'Headphones', bluetooth: 'Bluetooth', usb: 'USB', airplay: 'AirPlay' };
 
@@ -72,6 +73,7 @@ export function settingsView() {
         row('Address', location.host),
         row('Player Control', player.canPlay ? 'Available' : 'Update Q2 Pod'),
         s?.output ? row('Output', OUTPUTS[s.output] || s.output) : null,
+        eq.installed ? h('a.group-row.group-btn', { href: '#/eq' }, icon('eq'), h('span.grow', null, 'EQ'), icon('forward', 'chev')) : null,
       ], player.canPlay ? null : 'This Q2 Pod has no player interface yet, so Deck can browse the card but not play. Update Q2 Pod to play from here.'),
       group('Library', [
         row('Songs', number(lib.tracks.length)),

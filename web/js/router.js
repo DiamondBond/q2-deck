@@ -19,6 +19,7 @@ const PATTERNS = [
   ['queue', 'queue'],
   ['settings', 'settings'],
   ['q2', 'q2'],
+  ['eq', 'eq'],
 ];
 
 export function parse(hash) {
