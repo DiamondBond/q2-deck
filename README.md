@@ -40,6 +40,10 @@ Songs Deck reads: FLAC, MP3, M4A (AAC and ALAC), Ogg Vorbis, Opus, WAV, AIFF, AP
 
 On a Q2 Pod that takes input from card apps (the word `input` in `/tmp/q2-addon.caps`), the page can also show the Q2's own screen, live, and drive it: its buttons, the click wheel and touches, for anything the page itself doesn't do. Deck reads the screen only while a page shows it, at up to 20 frames a second, and sends only the parts that changed, compressed. Up to four pages can show it at once. Firmware without `input` shows no screen and takes no keys from the page; the rest works as before.
 
+### EQ
+
+With [EQ Studio](https://github.com/DiamondBond/q2-eq-studio) installed on the card, the page has an **EQ** too, in the sidebar and, on a phone, under Settings: EQ Studio's own editor, its presets, its Response tab and the card's EQ folder, beside the player. On a Q2 Pod that takes the EQ from card apps (the word `eq` in `/tmp/q2-addon.caps`) what you set plays at once; on one that doesn't, the EQ says so, and saves presets to the card's `EQ` folder for the Q2's EQ page to import. EQ Studio needn't be running. Deck looks for it each time the page opens, so one installed from the App Store shows at the next visit; without it, the page has no EQ.
+
 ### The player interface
 
 Deck plays through Q2 Pod's player interface for card apps ([docs/firmware.md](docs/firmware.md)): a Q2 Pod with it (1.9.6 or later) lists the word `player` in `/tmp/q2-addon.caps`. Without it Deck still browses the library and shows covers and lyrics, but can't play, and the page says to update Q2 Pod.
@@ -50,11 +54,13 @@ The page talks to Deck over a plain HTTP and JSON API, described in [docs/api.md
 
 ## Files
 
+The EQ reads and writes the card as EQ Studio does: its presets are EQ Studio's `.eq-studio/presets.json.gz`, and those saved go to `EQ/`.
+
 On the card: `.deck/config.json` holds the code's key and the PIN, made the first time and kept, so a phone signed in once stays signed in (delete the file for new ones). `.deck/library.cache` is what Deck read from each song, and `.deck/art/` the small covers; both may be deleted at any time and are made again.
 
 ## Building
 
-`./build.sh` builds `dist/deck.zip` (and `dist/.deck/`, what it holds): static Go for the Q2 (32-bit little-endian MIPS, soft float), the nan2008 ELF flag set and the binary checked by `tools/package.py`, the zip byte-identical from build to build. It needs Go 1.22 or later and Python 3, and nothing outside Go's standard library: the tag readers (`internal/tags`) and the picture scaler (`internal/art`) are Deck's own. `go test ./...` runs the checks; `internal/tags/testdata/make.sh` makes their songs again with ffmpeg.
+`./build.sh` builds `dist/deck.zip` (and `dist/.deck/`, what it holds): static Go for the Q2 (32-bit little-endian MIPS, soft float), the nan2008 ELF flag set and the binary checked by `tools/package.py`, the zip byte-identical from build to build. It needs Go 1.22 or later and Python 3. Outside Go's standard library it uses one module, EQ Studio's editor (its `studio` package), pinned in `go.mod` and kept in `vendor/`, so a build needs no network (`go mod vendor` after changing the pin); the tag readers (`internal/tags`) and the picture scaler (`internal/art`) are Deck's own. `go test ./...` runs the checks; `internal/tags/testdata/make.sh` makes their songs again with ffmpeg.
 
 On a computer, `-sim` plays a stand-in for Q2 Pod's player, with the songs of a folder of your own ([DEV.md](DEV.md)):
 
@@ -68,7 +74,7 @@ It prints the address with the key. With `-sim` the screen mirror shows a stand-
 
 - **File Browser** by group-a-study ([q2-filebrowser](https://github.com/group-a-study/q2-filebrowser)), MIT: the Q2 glue (`internal/q2`, `internal/q2spot`, `internal/qr`, `build.sh`, `tools/package.py`, `card/run`) and the sign-in. Its licence is `internal/LICENSE`.
 - **Q2 Pod**'s screenshots (its `assets/screenshots`, GPL-3.0): the simulator's screen (`internal/sim/screens`).
-- **EQ Studio** ([q2-eq-studio](https://github.com/DiamondBond/q2-eq-studio)): Deck is built the way it is.
+- **EQ Studio** ([q2-eq-studio](https://github.com/DiamondBond/q2-eq-studio)), GPL-3.0: Deck is built the way it is, and the EQ is its editor (`vendor/`), with what EQ Studio credits for it (tyleree's Q2 Theme Studio's EQ tab).
 
 ## Licence
 

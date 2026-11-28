@@ -85,3 +85,8 @@ A Q2 Pod with the word `input` also takes these commands in the same request fil
 | `wake` | lights the screen if it is off (nothing else: no click) |
 
 The state gains `screen=on|off`.
+
+## The EQ (caps word `eq`)
+
+A Q2 Pod with the word `eq` takes the EQ from any running card app, Deck's EQ among them (its code is EQ Studio's `studio` package, q2-pod's `patch/addon_eq.c` the firmware's side). The app writes `/tmp/q2-deck.eq` whole: a seq on its first line, then `get`, `on`, `off` or a preset in the card `EQ` folder's text, which plays at once as the EQ page's Apply does. The answer is `/tmp/q2-deck.eq.done`: `<seq> ok`, then `mode off|3eq|peq` and the PEQ as preset text; or `<seq> error <why>`, and nothing changed. The firmware reads a new seq on its 500 ms poll; one request at a time.
+

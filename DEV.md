@@ -22,6 +22,9 @@ go run . -sim -card ~/Music -dir /tmp/deckdev/.deck -tmp /tmp/deckdev -port 8030
   tap opens a row), a list of the library's albums (Centre or a tap plays one) and Now Playing (the
   wheel turns the volume, a tap on the bar seeks), Return or a tap on the title bar going back. It goes
   dark after 2 minutes without input, as the Q2's does; `wake` or any input lights it.
+- The simulator answers the live EQ too (`/tmp/deckdev/q2-deck.eq`), keeping what's set. The EQ shows
+  once EQ Studio is in the `-card` folder: an empty `.eq-studio/q2-eq-studio` does, with EQ Studio's
+  `data/presets.json.gz` beside it for the presets.
 - The simulator starts paused on the album in the middle of the library. It never stops by itself
   (`-idle 15m` to try the idle stop).
 - Without `-sim` (and no firmware writing `-tmp`), `player` is false and the page browses only.
@@ -33,4 +36,6 @@ K=<key>; C="Cookie: q2deck=$K"
 curl -H "$C" localhost:8030/api/info
 curl -N -H "$C" localhost:8030/api/events
 curl -H "$C" -H 'X-Q2: 1' -X POST localhost:8030/api/cmd -d '{"op":"toggle"}'
+curl -H "$C" localhost:8030/eq/api/state
+curl -H "$C" -H 'X-Q2: 1' -X PUT localhost:8030/eq/api/eq --data-binary $'Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41\n'
 ```

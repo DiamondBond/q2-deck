@@ -172,3 +172,22 @@ u8[4] "Q2SC", u8 kind, u8 flags, u16 reserved (0), u16 x, u16 y, u16 w, u16 h, u
 A payload is the rectangle's pixels as RGB565, little-endian, row by row, compressed as `flags` says: 1 is raw deflate, each frame a stream of its own (`new DecompressionStream('deflate-raw')`); 0 would be uncompressed. The first frame is a key frame, and so is the first after a screen off and one every 10 s. Each rectangle is the difference from what this stream sent before, so a page that reads slowly gets fewer frames but never a wrong picture. At most `fps` frames a second (`?fps=`, 1–30, default 20), only when the screen changed; the screen is read only while a page watches. Errors: 400 for a bad `fps`, 503 when the screen can't be read or the firmware lacks `input`, or when four pages already watch.
 
 Input goes to the Q2 through `POST /api/cmd`'s `key`, `wheel`, `touch` and `wake`. Wheel ticks waiting to be sent add up into one command (to ±50), and of a touch's moves waiting to be sent only the latest goes; their order with everything else holds. Without the caps word `input` they answer `{"ok": false, "error": "Update Q2 Pod to drive its screen from the phone"}`.
+
+## EQ: EQ Studio's editor, under `/eq/`
+
+There only while [EQ Studio](https://github.com/DiamondBond/q2-eq-studio) is installed on the card (`.eq-studio/q2-eq-studio`), looked for at each request.
+
+`GET /api/eq`: `{"installed": true}`, or `false`. The page asks at each load and shows EQ only when it's true. Without EQ Studio, every path under `/eq/` answers 404.
+
+`/eq/` is EQ Studio's page, for a frame in Deck's (its `Content-Security-Policy` lets it read squig.link and be framed by Deck's page alone), and its API is EQ Studio's own, the same paths with `/eq/` before them and the same JSON, behind Deck's sign-in: Deck's cookie, `X-Q2: 1` on a change, and `POST /eq/api/login` as `POST /api/login`.
+
+- `GET /eq/api/state`: `{"live": true, "mode": "peq", "preset": "<the Q2's PEQ as preset text>", "error": null}`. `live` is false (the rest null) on a Q2 Pod without the caps word `eq`; `mode` is `off`, `3eq` or `peq`; `error` is why the Q2 didn't answer.
+- `PUT /eq/api/eq`, the body a preset as text (Equalizer APO's, as the card's `EQ` folder holds them, 16 KB at most, 413 over): it plays at once. `{"ok": true, "mode": "peq"}`, or `{"ok": false, "error": "line 2: <why>"}` when the Q2 refuses it.
+- `PUT /eq/api/mode` `{"on": false}`: the EQ off, or on. `{"ok": true, "mode": "off"}`.
+- Both answer 503 on a Q2 Pod without the live EQ.
+- `GET /eq/api/card`: `{"files": [{"name": "HD 600", "file": "HD 600.txt", "size": 412, "mtime": 1795902914}]}`, the card's `EQ` folder.
+- `GET`, `PUT` (the preset's text; 409 when there's one by that name, unless `&replace=1`) and `DELETE /eq/api/card/file?name=HD%20600.txt`: one of them. A name ends in `.txt`, without `/ \ : * ? " < > |` or a dot first (400). 503 while the card is away (USB storage).
+- `GET /eq/presets.json`: AutoEq's presets, EQ Studio's `presets.json.gz` sent as it is (gzipped, with an `ETag`), signed in or not; 404 when it isn't on the card.
+
+Deck sets and reads the Q2's EQ through `/tmp/q2-deck.eq` and `.eq.done`, as EQ Studio does through its own ([docs/firmware.md](firmware.md)).
+
