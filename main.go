@@ -33,6 +33,7 @@ import (
 	"github.com/DiamondBond/q2-deck/internal/qr"
 	"github.com/DiamondBond/q2-deck/internal/screen"
 	"github.com/DiamondBond/q2-deck/internal/sim"
+	"github.com/DiamondBond/q2-eq-studio/studio"
 )
 
 const (
@@ -64,6 +65,7 @@ type app struct {
 	status *q2.State
 	lib    *library.Library
 	bridge *player.Bridge
+	eq     *studio.Bridge // the firmware's live EQ, for EQ Studio's editor (web.go)
 	hub    *live.Hub
 	art    *art.Cache
 	sim    *sim.Sim
@@ -150,6 +152,7 @@ func newApp(o options) *app {
 		used:   time.Now(), // turned on counts as used
 		hub:    live.New("connected", "playback", "track", "volume", "output", "modes", "heart", "accent", "queue"),
 		art:    art.NewCache(filepath.Join(o.dir, "art")),
+		eq:     studio.NewBridge(o.tmp, id),
 		quit:   make(chan struct{}),
 	}
 	a.bridge = player.New(player.FilesIn(o.tmp, id), a.publish)
@@ -157,6 +160,7 @@ func newApp(o options) *app {
 	if o.sim {
 		a.sim = sim.New(player.FilesIn(o.tmp, id), &simLibrary{l: a.lib})
 		a.sim.Accent = o.accent
+		a.sim.EQ, a.sim.EQDone = a.eq.Req, a.eq.Done
 	}
 	a.mirror = screen.NewMirror(a.openScreen, func() bool { return a.bridge.Snapshot().Screen == "off" })
 	a.publish()
@@ -166,6 +170,9 @@ func newApp(o options) *app {
 
 func start(o options) (*app, error) {
 	a := newApp(o)
+	// An EQ request left by a run that ended without its clean exit is never sent now.
+	os.Remove(a.eq.Req)
+	os.Remove(a.eq.Done)
 	if a.ln, a.port = listen(o.port); a.ln == nil {
 		return nil, fmt.Errorf("no port for the page from %d", o.port)
 	}
@@ -263,7 +270,7 @@ func (a *app) run() {
 			}
 			a.status.Remove()
 			f := player.FilesIn(a.opts.tmp, id)
-			for _, p := range []string{a.browse, f.Request, f.Done, f.List} {
+			for _, p := range []string{a.browse, f.Request, f.Done, f.List, a.eq.Req, a.eq.Done} {
 				os.Remove(p)
 			}
 			return

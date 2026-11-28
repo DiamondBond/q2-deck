@@ -44,6 +44,9 @@ type Sim struct {
 	// Accent is the Q2's accent colour the simulator reports, "rrggbb"; "" reports none, as older
 	// firmware does. Set it before Run.
 	Accent string
+	// EQ and EQDone are the live EQ's request and answer files (EQ Studio's studio.Bridge): the
+	// simulator answers there too. Set them before Run; "" answers none.
+	EQ, EQDone string
 
 	files player.Files
 	lib   Library
@@ -64,12 +67,16 @@ type Sim struct {
 	queueFor string // the queue hash the queue file was last written for
 	rnd      *rand.Rand
 	ui       ui
+	eqSeq    string // the live EQ's request last answered
+	eqMode   string // what plays: off or peq
+	eqPreset string // the PEQ, as preset text
 }
 
 // New is a simulator writing files; lib gives it songs.
 func New(files player.Files, lib Library) *Sim {
 	return &Sim{files: files, lib: lib, status: "stopped", volume: 40, hearts: map[string]bool{},
-		rnd: rand.New(rand.NewSource(time.Now().UnixNano()))}
+		rnd:    rand.New(rand.NewSource(time.Now().UnixNano())),
+		eqMode: "peq", eqPreset: "Filter 1: ON LSC Fc 105 Hz Gain 3 dB Q 0.7\nFilter 2: ON PK Fc 2500 Hz Gain -2 dB Q 1.41\n"}
 }
 
 // Run plays until stop closes, then removes its files, as the firmware does once no player app runs.
@@ -86,6 +93,7 @@ func (s *Sim) Run(stop <-chan struct{}) {
 		case <-t.C:
 		}
 		answered := s.request()
+		s.eqRequest()
 		if answered || n%3 == 0 {
 			s.tick()
 		}

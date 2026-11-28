@@ -8,15 +8,19 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/DiamondBond/q2-eq-studio/studio"
 )
 
 const (
 	cookieName = "q2deck"
 	csp        = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
-		"connect-src 'self'; manifest-src 'self'; font-src 'self'; worker-src 'self'; " +
+		"connect-src 'self'; manifest-src 'self'; font-src 'self'; worker-src 'self'; frame-src 'self'; " +
 		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
@@ -33,7 +37,7 @@ type web struct {
 }
 
 func newWeb(a *app) http.Handler {
-	w := &web{a: a, files: loadPage(a.opts.web)}
+	w := &web{a: a, files: loadPage(a.opts.web, deckPage)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", w.page)
 	mux.HandleFunc("POST /api/login", w.login)
@@ -54,6 +58,10 @@ func newWeb(a *app) http.Handler {
 	mux.HandleFunc("/api/", w.api(func(rw http.ResponseWriter, r *http.Request) {
 		refuse(rw, http.StatusNotFound, "There's no such request")
 	}))
+	mux.HandleFunc("GET /api/eq", w.api(func(rw http.ResponseWriter, r *http.Request) {
+		reply(rw, http.StatusOK, map[string]bool{"installed": w.eqInstalled()})
+	}))
+	mux.Handle("/eq/", w.eq())
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		h := rw.Header()
 		h.Set("Content-Security-Policy", csp)
@@ -162,4 +170,45 @@ func (w *web) api(h http.HandlerFunc) http.HandlerFunc {
 		w.a.touch(false)
 		h(rw, r)
 	}
+}
+
+// eqDir is EQ Studio's folder on the card.
+func (w *web) eqDir() string { return filepath.Join(w.a.opts.card, ".eq-studio") }
+
+// eqInstalled is whether EQ Studio is installed on the card, looked for each time, so an install
+// from the App Store shows its editor at the page's next load.
+func (w *web) eqInstalled() bool {
+	info, err := os.Stat(filepath.Join(w.eqDir(), "q2-eq-studio"))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// eq is EQ Studio's editor under /eq/ (docs/api.md), there only while EQ Studio is installed: its
+// page, its API behind Deck's sign-in, and Deck's PIN for its sign-in screen. The presets are EQ
+// Studio's own presets.json.gz, and the card's EQ folder is the one EQ Studio and the Q2 use.
+func (w *web) eq() http.Handler {
+	s := &studio.Studio{EQ: w.a.eq, Dir: w.eqDir(), Card: w.a.opts.card}
+	page := sync.OnceValue(func() *pageFiles { return loadPage("", studio.Page) }) // read once it's asked for
+	mux := http.NewServeMux()
+	mux.Handle("GET /eq/", http.StripPrefix("/eq", http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		page().serve(rw, r)
+	})))
+	mux.HandleFunc("POST /eq/api/login", w.login)
+	s.Routes(mux, "/eq/", func(h http.HandlerFunc) http.HandlerFunc {
+		return w.api(func(rw http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				w.a.touch(true) // an EQ set holds standby off, as a command does
+			}
+			h(rw, r)
+		})
+	})
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if !w.eqInstalled() {
+			refuse(rw, http.StatusNotFound, "There's no such request")
+			return
+		}
+		// The page reads squig.link itself, and shows in Deck's own page, in a frame.
+		rw.Header().Set("Content-Security-Policy", studio.CSP+"; frame-ancestors 'self'")
+		rw.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		mux.ServeHTTP(rw, r)
+	})
 }

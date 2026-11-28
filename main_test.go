@@ -531,3 +531,72 @@ func TestNoInput(t *testing.T) {
 		t.Fatalf("%s", rw.Body)
 	}
 }
+
+// EQ Studio's editor, under /eq/ only while EQ Studio is installed, behind Deck's sign-in, and live
+// on the simulator; without the caps word eq, an editor that saves to the card.
+func TestEQ(t *testing.T) {
+	a, h := testApp(t, true)
+	c := signedIn(a)
+	eqs := filepath.Join(a.opts.card, ".eq-studio")
+	for _, u := range []string{"/eq/", "/eq/api/state", "/eq/presets.json"} {
+		if rw := do(h, "GET", u, "", c, false); rw.Code != 404 {
+			t.Fatalf("%s without EQ Studio: %d", u, rw.Code)
+		}
+	}
+	if rw := do(h, "GET", "/api/eq", "", c, false); rw.Body.String() != `{"installed":false}`+"\n" {
+		t.Fatalf("without EQ Studio: %s", rw.Body)
+	}
+	os.MkdirAll(eqs, 0o755)
+	os.WriteFile(filepath.Join(eqs, "q2-eq-studio"), nil, 0o755)
+	if rw := do(h, "GET", "/api/eq", "", c, false); rw.Body.String() != `{"installed":true}`+"\n" {
+		t.Fatalf("with EQ Studio: %s", rw.Body)
+	}
+	os.WriteFile(filepath.Join(eqs, "presets.json.gz"), []byte("catalogue"), 0o644)
+	rw := do(h, "GET", "/eq/", "", nil, false)
+	hd := rw.Header()
+	if rw.Code != 200 || !strings.Contains(rw.Body.String(), "<title>EQ Studio</title>") || hd.Get("X-Frame-Options") != "SAMEORIGIN" ||
+		!strings.Contains(hd.Get("Content-Security-Policy"), "https://squig.link") || !strings.HasSuffix(hd.Get("Content-Security-Policy"), "frame-ancestors 'self'") {
+		t.Fatalf("page: %d %v", rw.Code, hd)
+	}
+	if rw := do(h, "GET", "/", "", nil, false); !strings.Contains(rw.Header().Get("Content-Security-Policy"), "frame-src 'self'") {
+		t.Fatalf("Deck's page can't frame it: %v", rw.Header())
+	}
+	if rw := do(h, "GET", "/eq/presets.json", "", nil, false); rw.Code != 200 || rw.Body.String() != "catalogue" {
+		t.Fatalf("presets: %d %s", rw.Code, rw.Body)
+	}
+	if rw := do(h, "GET", "/eq/api/state", "", nil, false); rw.Code != 401 {
+		t.Fatalf("no cookie: %d", rw.Code)
+	}
+	if rw := do(h, "POST", "/eq/api/login", `{"pin":"`+a.set.PIN+`"}`, nil, true); rw.Code != 200 || cookie(rw) == nil {
+		t.Fatalf("Deck's PIN: %d", rw.Code)
+	}
+	for _, s := range []struct{ method, url, body, want string }{
+		{"GET", "/eq/api/state", "", `"live":true,"mode":"peq"`},
+		{"PUT", "/eq/api/eq", "Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41\n", `{"mode":"peq","ok":true}`},
+		{"PUT", "/eq/api/mode", `{"on":false}`, `{"mode":"off","ok":true}`},
+		{"GET", "/eq/api/state", "", `"mode":"off","preset":"Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41\n"}`},
+		{"PUT", "/eq/api/card/file?name=Mine.txt", "Filter 1: ON PK Fc 100 Hz Gain 2 dB Q 1\n", `{"ok":true}`},
+		{"GET", "/eq/api/card", "", `"file":"Mine.txt"`},
+	} {
+		if rw := do(h, s.method, s.url, s.body, c, true); rw.Code != 200 || !strings.Contains(rw.Body.String(), s.want) {
+			t.Errorf("%s %s: %d %s", s.method, s.url, rw.Code, rw.Body)
+		}
+	}
+	if a.cmdAt.IsZero() {
+		t.Error("an EQ set didn't hold standby off")
+	}
+	if b, _ := os.ReadFile(filepath.Join(a.opts.card, "EQ", "Mine.txt")); !strings.HasPrefix(string(b), "Filter 1:") {
+		t.Errorf("the card's EQ folder: %q", b)
+	}
+	os.WriteFile(a.eq.Caps, []byte("player input\n"), 0o644) // a Q2 Pod without the live EQ
+	if rw := do(h, "GET", "/eq/api/state", "", c, false); !strings.Contains(rw.Body.String(), `"live":false`) {
+		t.Errorf("not live: %s", rw.Body)
+	}
+	if rw := do(h, "PUT", "/eq/api/mode", `{"on":true}`, c, true); rw.Code != 503 {
+		t.Errorf("not live: %d", rw.Code)
+	}
+	os.Remove(filepath.Join(eqs, "q2-eq-studio"))
+	if rw := do(h, "GET", "/eq/", "", nil, false); rw.Code != 404 {
+		t.Fatalf("EQ Studio gone: %d", rw.Code)
+	}
+}

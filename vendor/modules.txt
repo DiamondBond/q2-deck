@@ -1,0 +1,4 @@
+# github.com/DiamondBond/q2-eq-studio v1.3.1-0.20261128215540-8ee7c5b63e30
+## explicit; go 1.22
+github.com/DiamondBond/q2-eq-studio/internal/q2
+github.com/DiamondBond/q2-eq-studio/studio

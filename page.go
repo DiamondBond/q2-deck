@@ -34,13 +34,15 @@ type pageFile struct {
 	etag     string
 }
 
-// loadPage reads the embedded page, or the folder dir when it is given.
-func loadPage(dir string) *pageFiles {
+// deckPage is Deck's own page, web/.
+var deckPage, _ = fs.Sub(webFiles, "web")
+
+// loadPage reads the page in sub, or the folder dir when it is given.
+func loadPage(dir string, sub fs.FS) *pageFiles {
 	if dir != "" {
 		return &pageFiles{disk: http.FileServer(http.Dir(dir))}
 	}
 	p := &pageFiles{files: map[string]*pageFile{}}
-	sub, _ := fs.Sub(webFiles, "web")
 	fs.WalkDir(sub, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil

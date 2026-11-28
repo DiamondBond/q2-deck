@@ -51,6 +51,31 @@ func (s *Sim) request() bool {
 	return true
 }
 
+// eqRequest answers a new live EQ request, if one is there, as q2-pod's patch/addon_eq.c does: get,
+// on and off, or a preset, which plays. ponytail: a preset is kept as it came, where the firmware
+// checks it (peq_parse) and answers its own text of it; a sim that refuses one would need peq_parse.
+func (s *Sim) eqRequest() {
+	if s.EQ == "" {
+		return
+	}
+	b, err := os.ReadFile(s.EQ)
+	seq, body, _ := strings.Cut(string(b), "\n")
+	if err != nil || seq == "" || seq == s.eqSeq {
+		return
+	}
+	s.eqSeq = seq
+	switch strings.TrimSpace(body) {
+	case "get":
+	case "on":
+		s.eqMode = "peq"
+	case "off":
+		s.eqMode = "off"
+	default:
+		s.eqMode, s.eqPreset = "peq", body
+	}
+	q2.WriteFile(s.EQDone, []byte(seq+" ok\nmode "+s.eqMode+"\n"+s.eqPreset))
+}
+
 // run runs one command line.
 func (s *Sim) run(line string) error {
 	op, arg, _ := strings.Cut(line, " ")
