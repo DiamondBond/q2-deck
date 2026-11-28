@@ -48,6 +48,8 @@ func newWeb(a *app) http.Handler {
 	mux.HandleFunc("GET /api/screen", w.api(w.screen))
 	mux.HandleFunc("GET /api/library", w.api(w.library))
 	mux.HandleFunc("POST /api/library/rescan", w.api(w.rescan))
+	mux.HandleFunc("GET /api/mixes", w.api(w.mixes))
+	mux.HandleFunc("POST /api/mix", w.api(w.mix))
 	mux.HandleFunc("GET /api/art/album/{id}", w.api(w.albumArt))
 	mux.HandleFunc("GET /api/art/track/{id}", w.api(w.trackArt))
 	mux.HandleFunc("GET /api/art/folder", w.api(w.folderArt))

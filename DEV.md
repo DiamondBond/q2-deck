@@ -28,6 +28,9 @@ go run . -sim -card ~/Music -dir /tmp/deckdev/.deck -tmp /tmp/deckdev -port 8030
 - The simulator starts paused on the album in the middle of the library. It never stops by itself
   (`-idle 15m` to try the idle stop).
 - Without `-sim` (and no firmware writing `-tmp`), `player` is false and the page browses only.
+- With `-sim`, Mixes answer from a stand-in for Mixtape (`internal/sim/mixtape.go`): songs of the
+  `-card` folder at random, and **Save as Playlist** writes the `.m3u` into its `_explaylist_data`.
+  Without `-sim`, Deck runs the folder's `.mixtape/q2-mixtape`, as on the Q2.
 
 Try it with curl:
 

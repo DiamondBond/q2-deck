@@ -152,6 +152,26 @@ From the `.lrc` beside the song (`Song.lrc` or `Song.LRC`), else its lyrics tag.
 - `GET /api/playlists`: `{"playlists": [{"id": "ab12", "name": "Road", "count": 31}]}`, the card's `.m3u` and `.m3u8` files.
 - `GET /api/playlists/<id>`: `{"id": "ab12", "name": "Road", "tracks": ["9f3c1a0b2d4e"]}` (songs not in the library left out).
 
+## Mixes
+
+[Mixtape](https://github.com/DiamondBond/q2-mixtape)'s mixes, made by Mixtape: Deck runs the card's `.mixtape/q2-mixtape mix` (its README's For other apps; one at a time, at nice 10, for a minute at most) and passes on what it prints, each song with `track`, its id in the library (null for a song Deck hasn't read). They are there only while a Mixtape with the verb is installed (`.mixtape/q2-mixtape`, with `mix=1` in its `q2app`), looked for at each request. Without one, both routes answer 404 and the page shows no Mixes. The rest of the API is the same with Mixtape or without it.
+
+- `GET /api/mixes` (`HEAD` runs nothing): Mixtape's menu.
+  ```json
+  {"today": {"name": "Your mix for Sunday", "sub": "Like Band", "key": "artist 1a2b3c4d"}, "recent": [{"name": "Deep Cuts", "sub": "12 songs · 2026-11-29", "key": "recent 0"}], "lastfm": true, "listenbrainz": false, "heard": 1830, "songs": 1987}
+  ```
+  `today` is null before any plays are counted. `lastfm` and `listenbrainz` say whether Mixtape has that username, and `heard` how many songs Mixtape has heard (the mixes by sound need them).
+- `POST /api/mix` `{"key": "deep"}`: a new mix, which goes into Recent Mixes.
+  ```json
+  {"key": "deep", "name": "Deep Cuts", "said": "", "songs": [{"id": 4123, "path": "/mnt/mmc/Band/Album/03 Song.flac", "title": "Song", "artist": "Band", "sec": 241, "track": "9f3c1a0b2d4e"}]}
+  ```
+  `key` is `shuffle`, `forgotten`, `never`, `deep`, `lastfm`, `listenbrainz`, `played` (Most Played, its songs with `plays`; no `op`), `recent 0` to `recent 4` (Recent Mixes' own), or a `key` a mix answered. `{"key": "song", "track": "<id>"}` (or `album`, `artist`) is a mix like a song of the library, its album or its artist. With no songs, `said` says why ("Play some music first").
+- `POST /api/mix` `{"key": "deep", "op": "reroll", "ids": [4123, …]}`: that mix (its `key` and its songs' `id`s) made again with other songs, as Mixtape's **Re-roll**. It doesn't go into Recent Mixes.
+- `POST /api/mix` `{"key": "deep", "op": "save", "ids": [4123, …]}`: that mix saved as Mixtape's **Save as Playlist** saves it, `_explaylist_data/Deep Cuts Mixtape 2026-11-29.m3u`, which Q2 Pod adds to its Playlists: `{"saved": true, "said": "“Deep Cuts Mixtape 2026-11-29” joins Playlists once nothing plays and you've left the Library"}`. Deck reads the card again, so `/api/playlists` lists it.
+- Errors: 400 for a key or op not listed here, 404 without Mixtape or for a `track` not in the library, 502 when Mixtape didn't answer within the minute or answered nothing Deck could read.
+
+The Last.fm and ListenBrainz mixes ask the network, as on the Q2 (Mixtape reads the Last.fm key from `.scrobble.ini`), and take as long as it does.
+
 ## The Q2's screen: `GET /api/screen`
 
 A live copy of the Q2's 375 × 320 screen, for a page that shows it and drives it with the `key`, `wheel`, `touch` and `wake` commands. `/api/info` has `"screen": true` when Deck can read the screen and the firmware takes input (caps word `input`).
