@@ -36,6 +36,12 @@ Albums are grouped by album artist and title, so a two-disc album in two folders
 
 Songs Deck reads: FLAC, MP3, M4A (AAC and ALAC), Ogg Vorbis, Opus, WAV, AIFF, APE, WavPack, DSF, DFF and WMA.
 
+### Mixes
+
+With [Mixtape](https://github.com/DiamondBond/q2-mixtape) on the card, the page has **Mixes** too, in the sidebar and, on a phone, on the Library page. They are Mixtape's own, made by Mixtape: **Your mix for** the day, **Shuffle**, **Most Played**, **Forgotten Favourites**, **Never Played** and **Deep Cuts**; **From a Song**, **From an Album** and **From an Artist**, picked from the library; **Similar Artists** and **Recommendations** once Mixtape has a Last.fm or ListenBrainz username; and **Recent Mixes**. A mix lists its songs with their covers. **Play** plays it on the Q2, **Re-roll** makes it again with other songs, and **Save as Playlist** saves it as Mixtape does, as `Deep Cuts Mixtape 2026-11-29.m3u` in `_explaylist_data`: the Q2 adds it to its Playlists, and Deck lists it with the others.
+
+Mixes shows only while a Mixtape that makes them for other apps is installed (its `q2app` has `mix=1`). Deck looks at each page load, so a Mixtape installed from the App Store shows them the next time the page opens. Without one, the page has no Mixes and is otherwise the same.
+
 ### The Q2's screen
 
 On a Q2 Pod that takes input from card apps (the word `input` in `/tmp/q2-addon.caps`), the page can also show the Q2's own screen, live, and drive it: its buttons, the click wheel and touches, for anything the page itself doesn't do. Deck reads the screen only while a page shows it, at up to 20 frames a second, and sends only the parts that changed, compressed. Up to four pages can show it at once. Firmware without `input` shows no screen and takes no keys from the page; the rest works as before.

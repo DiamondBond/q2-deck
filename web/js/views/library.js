@@ -9,6 +9,7 @@ import { link } from '../router.js';
 import { count, number } from '../format.js';
 import { VirtualList } from '../ui/virtual-list.js';
 import { page, libraryState, albumGrid, songList, letterIndex, sortButton, playButtons, scroller, pad, scanningNote } from './common.js';
+import { mixtapeOn } from './mixes.js';
 
 const pref = (key, fallback) => {
   try { return localStorage.getItem(`deck-${key}`) || fallback; } catch { return fallback; }
@@ -36,6 +37,8 @@ export function home() {
         icon(ic), h('span.grow', null, label), c != null ? h('span.count.tnum', null, number(c)) : null, icon('forward', 'chev'));
     }));
   p.el.append(list);
+  // Mixtape's mixes, while it's on the card.
+  mixtapeOn().then((on) => on && list.append(h('a.section-link', { href: '#/mixes' }, icon('mix'), h('span.grow', null, 'Mixes'), icon('forward', 'chev'))));
   const info = player.info?.library;
   if (info?.state === 'scanning') p.el.append(scanningNote(info));
   // The albums, newest first, under the sections: something to tap straight away.

@@ -12,6 +12,7 @@ import { markPlaying } from './views/common.js';
 import { home, albums, artists, songs, genres, genre } from './views/library.js';
 import { album, artist, artistSongs } from './views/album.js';
 import { folders, playlists, playlist, fetchPlaylists } from './views/browse.js';
+import { mixes, mixPick, mix, findMixtape } from './views/mixes.js';
 import { searchView } from './views/search.js';
 import { queueView } from './views/queue.js';
 import { settingsView } from './views/settings.js';
@@ -20,12 +21,14 @@ import { q2View } from './views/q2.js';
 import { eqView, checkEQ } from './views/eq.js';
 
 const VIEWS = {
+  mixes, mixPick, mix,
   home, albums, album, artists, artist, artistSongs, songs, genres, genre, folders, playlists, playlist,
   search: searchView, queue: queueView, settings: settingsView, q2: q2View,
   eq: eqView,
 };
 
 const NAV = {
+  mixes: 'mixes', mixPick: 'mixes', mix: 'mixes',
   home: 'albums', albums: 'albums', album: 'albums', artists: 'artists', artist: 'artists', artistSongs: 'artists',
   songs: 'songs', genres: 'genres', genre: 'genres', folders: 'folders', playlists: 'playlists', playlist: 'playlists',
   search: 'search', queue: 'queue', settings: 'settings', q2: 'q2',
@@ -256,6 +259,7 @@ async function start() {
   } catch {
     // The banner says the Q2 is out of reach; the events reconnect when it's back.
   }
+  findMixtape();
   player.onLibrary(onLibraryEvent);
   player.subscribe(connectionBanner);
   // A page that shows what /api/info says (the Q2 page, Settings) hears when it changes.

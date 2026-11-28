@@ -10,7 +10,7 @@ import { page, empty, skeletonRows, playButtons, songList, libraryState } from '
 
 const indicesOf = (ids) => ids.map((id) => lib.trackById.get(id)).filter((i) => i != null);
 
-function failed(error, retry) {
+export function failed(error, retry) {
   return empty({ iconName: 'warn', title: "Couldn't Load This", text: error.message,
     action: h('button.btn.tinted', { type: 'button', onclick: retry }, icon('refresh'), 'Try Again') });
 }
