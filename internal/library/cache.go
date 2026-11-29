@@ -21,7 +21,7 @@ import (
 // per song its path, size, mtime and tags, then the folders' pictures and the playlists' text, as
 // varint-prefixed strings and varints.
 
-const cacheMagic = "q2-deck library 2\n"
+const cacheMagic = "q2-deck library 3\n" // 3: a repeated tag value is read once
 
 // entry is a song as the cache keeps it.
 type entry struct {

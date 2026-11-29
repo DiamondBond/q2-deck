@@ -135,5 +135,18 @@ func splitByte(b []byte, sep byte) [][]byte {
 	return append(out, b[start:])
 }
 
-// joinValues is a field's several values as one, as players show them.
-func joinValues(v []string) string { return strings.Join(v, ", ") }
+// joinValues is a field's several values as one, as players show them, each once: a FLAC that
+// names its album artist under ALBUMARTIST and ALBUM ARTIST shows it once, not "Björk, Björk".
+func joinValues(v []string) string {
+	var out []string
+next:
+	for _, s := range v {
+		for _, o := range out {
+			if strings.EqualFold(o, s) {
+				continue next
+			}
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, ", ")
+}

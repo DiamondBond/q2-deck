@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -282,5 +283,13 @@ func TestHelpers(t *testing.T) {
 	}
 	if !IsAudio("x.FLAC") || IsAudio("x.jpg") {
 		t.Error("IsAudio")
+	}
+}
+
+func TestJoinValues(t *testing.T) {
+	for in, want := range map[string]string{"Björk|Björk": "Björk", "A|B|a|B": "A, B", "A": "A"} {
+		if got := joinValues(strings.Split(in, "|")); got != want {
+			t.Errorf("joinValues(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
