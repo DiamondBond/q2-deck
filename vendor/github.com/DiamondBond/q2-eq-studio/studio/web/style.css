@@ -318,6 +318,12 @@ main {
 .shown-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shown-chip .i { flex: none; color: var(--muted); }
 #autoEq { flex: none; margin-left: auto; min-height: 40px; }
+/* Under the graph, the tone generator's bar: its controls wrap onto more lines on a phone. */
+.tone-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+.tone-bar .ctl { flex: 1 1 200px; margin-top: 0; }
+.tone-bar .seg, .reach { flex: none; }
+.tone-bar .seg button, .reach button { flex: 1 0 auto; }
+.tone-bar .muted { flex: 1 1 100%; }
 /* The reviewer's list wraps its long names: variants differ at the end. */
 #squigList .t { white-space: normal; }
 
@@ -368,6 +374,7 @@ main {
 }
 .switch input:checked { background: var(--ok); }
 .switch input:checked::before { transform: translateX(20px); }
+.tilt-mid { gap: 10px; }
 
 .ctl { margin-top: 18px; }
 .ctl-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -558,7 +565,7 @@ dialog .warnings li { background: var(--fill); }
 
 .icon-btn.ghost { background: none; color: var(--muted); }
 .icon-btn.ghost:active { background: var(--fill); }
-.icon-btn.toggle[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+.icon-btn.toggle[aria-pressed=true], .btn.toggle[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
 #curves { margin-left: 10px; }
 
 .fit {

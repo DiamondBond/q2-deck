@@ -9,6 +9,7 @@
 
   const eq = window.Q2Eq;
   const pa = window.Q2Poweramp;
+  const tl = window.Q2Tilt;
   const formats = window.Q2Formats;
   const $ = (id) => document.getElementById(id);
   const wide = matchMedia('(min-width: 960px)'); // style.css's computer layout
@@ -80,13 +81,24 @@
 
   /* ---------- The preset and its history ---------- */
 
-  let preset = eq.normalize(eq.newPreset());
+  // A preset as the page keeps it: a tilt found among its bands is taken out into preset.tilt.
+  const adopt = (p) => tl.split({ ...eq.normalize(p), tilt: p.tilt });
+
+  let preset = adopt(eq.newPreset());
   let picked = 0;
   let rate = 48000;
   const steps = { past: [], future: [], key: null }; // key: edits with the same key are one step
 
+  // The preset as the Q2 plays it: its bands and the tilt's shelves.
+  let playedOf = null;
+  let playedAs = null;
+  function played() {
+    if (playedOf !== preset) [playedOf, playedAs] = [preset, tl.apply(preset)];
+    return playedAs;
+  }
+
   function commit(next, key = null) {
-    const clean = eq.normalize(next);
+    const clean = adopt(next);
     const before = JSON.stringify(preset);
     if (before === JSON.stringify(clean)) {
       if (key !== steps.key) steps.key = null;
@@ -147,13 +159,16 @@
     return Number((10 ** at).toPrecision(3));
   }
 
-  function addBand(freq = freeFreq(), gain = 0) {
-    if (preset.bands.length >= eq.MAX_BANDS) {
-      toast(`The Q2 takes up to ${eq.MAX_BANDS} bands.`);
+  // The Q2's bands in use: the preset's own, and the tilt's shelves.
+  const used = () => preset.bands.length + tl.count(preset.tilt);
+
+  function addBand(freq = freeFreq(), gain = 0, extra = {}) {
+    if (used() >= eq.MAX_BANDS) {
+      toast(`The Q2 takes up to ${eq.MAX_BANDS} bands${tl.count(preset.tilt) ? `, and the tilt uses ${tl.count(preset.tilt)} of them` : ''}.`);
       return;
     }
     const next = structuredClone(preset);
-    next.bands.push(eq.newBand(freq, gain));
+    next.bands.push({ ...eq.newBand(freq, gain), ...extra });
     picked = next.bands.length - 1;
     commit(next);
   }
@@ -222,7 +237,7 @@
   // Bass or Treble at gain dB, its band kept picked if it was, and the picked one kept when it goes.
   function turnKnob(which, gain, key) {
     const next = pa.setKnob(preset, which, gain);
-    if (!next) {
+    if (!next || next.bands.length + tl.count(preset.tilt) > eq.MAX_BANDS) {
       toast(`The Q2 takes up to ${eq.MAX_BANDS} bands, so ${KNOB_NAMES[which]} has no room. Delete a band first.`);
       return false;
     }
@@ -230,6 +245,16 @@
     if (!gain && at >= 0 && picked > at) picked -= 1;
     picked = Math.min(picked, Math.max(next.bands.length - 1, 0));
     return commit(next, key);
+  }
+
+  // The tilt changed: refused when its shelves and the bands would pass the Q2's 30.
+  function setTilt(change, key) {
+    const tilt = tl.normalize({ ...preset.tilt, ...change });
+    if (preset.bands.length + tl.count(tilt) > eq.MAX_BANDS) {
+      toast(`The Q2 takes up to ${eq.MAX_BANDS} bands, and the tilt needs ${tl.count({ ...tilt, slope: 1 })} of them. Delete a band first.`);
+      return false;
+    }
+    return commit({ ...preset, tilt }, key);
   }
 
   // A preset in, replacing this one: Undo brings that back. parsed is eq.parse's, or Poweramp's read
@@ -245,7 +270,7 @@
     steps.key = null;
     const called = preset.name ? `“${preset.name}”` : 'The preset';
     toast(live.on ? `${called} is playing.` : `${called} is loaded ${from}.`, steps.past.length > 0);
-    const notes = parsed.notes ? [...parsed.notes, ...eq.warnings(preset, rate)] : [];
+    const notes = parsed.notes ? [...parsed.notes, ...eq.warnings(played(), rate)] : [];
     if (notes.length) notice(parsed.notes.length ? `${called} is open, with changes` : `${called} is open`, notes.join(' '));
     return true;
   }
@@ -261,7 +286,7 @@
   function restore() {
     try {
       const kept = JSON.parse(localStorage.getItem(STORE));
-      return kept && Array.isArray(kept.bands) ? eq.normalize(kept) : null;
+      return kept && Array.isArray(kept.bands) ? adopt(kept) : null;
     } catch {
       return null;
     }
@@ -305,6 +330,7 @@
 
   // local: the app says this Q2 Pod can't take an EQ. on: it can.
   const live = { known: false, local: false, on: false, mode: null, busy: false, queue: [], sent: null, error: null, calm: 0 };
+  let ab = null; // A/B: { match } while the button is held, else null
 
   function setError(text, retry) {
     live.error = { text, retry };
@@ -325,8 +351,8 @@
   // The preset as it stands goes to the Q2, unless that is what it has. A preset plays at once, so it
   // replaces anything waiting, an EQ off included.
   function send() {
-    if (!live.on) return;
-    const text = eq.serialize(preset);
+    if (!live.on || ab) return;
+    const text = eq.serialize(played());
     if (text === live.sent) return;
     live.sent = text;
     live.mode = 'peq';
@@ -341,11 +367,44 @@
 
   // Compare: the EQ off or on, after any preset still waiting.
   function setMode(on) {
-    if (!live.on) return;
+    if (!live.on || ab) return;
     live.mode = on ? 'peq' : 'off';
     live.queue = live.queue.filter((item) => 'eq' in item);
     live.queue.push({ on });
     pump();
+    invalidate();
+  }
+
+  // The EQ's average level in dB as heard, preamp included.
+  // ponytail: a power average over 100 Hz-10 kHz, log-spaced (pink); a loudness model (BS.1770) if it doesn't sound matched.
+  // The EQ's average level as the Q2 plays it, preamp and all.
+  // ponytail: a power average over 100 Hz-10 kHz, log-spaced (pink); a loudness model (BS.1770) if it
+  // doesn't sound matched.
+  function matched() {
+    let sum = 0;
+    for (let i = 0; i < 64; i += 1) {
+      const { left, right } = eq.response(played(), 100 * 100 ** (i / 63), 48000);
+      sum += (10 ** (left / 10) + 10 ** (right / 10)) / 2;
+    }
+    return 10 * Math.log10(sum / 64) + (preset.auto ? eq.autoPreamp(played()) : preset.preamp);
+  }
+
+  // A/B: the Q2 plays no EQ, turned down to the EQ's level, while the button is held. The Q2 polls
+  // about every 500 ms, so the switch is heard that late.
+  function startAb() {
+    if (!live.on || ab || live.mode !== 'peq') return;
+    ab = { match: Math.min(matched(), 0) }; // never above 0, so no EQ can't clip
+    const text = eq.serialize({ name: '', auto: false, preamp: ab.match, balance: preset.balance, bands: [] });
+    live.sent = text;
+    live.queue = [{ eq: text }];
+    pump();
+    invalidate();
+  }
+
+  function stopAb() {
+    if (!ab) return;
+    ab = null;
+    resend();
     invalidate();
   }
 
@@ -402,12 +461,12 @@
     }
     live.local = false;
     live.on = true;
-    if (live.busy || live.queue.length) return;
+    if (live.busy || live.queue.length || ab) return;
     live.mode = body.mode ?? null;
     if (body.error) setError(body.error, () => readState(first));
     else clearError();
     if (typeof body.preset === 'string') take(body.preset, first);
-    live.sent ??= eq.serialize(preset);
+    live.sent ??= eq.serialize(played());
     invalidate();
   }
 
@@ -417,9 +476,9 @@
       setError(`The Q2's EQ couldn't be read here: ${parsed.error}.`, null);
       return;
     }
-    const theirs = eq.normalize({ ...parsed.preset, name: preset.name });
-    live.sent = eq.serialize(theirs);
-    if (eq.serialize(preset) === live.sent) return;
+    const theirs = adopt({ ...parsed.preset, name: preset.name });
+    live.sent = eq.serialize(tl.apply(theirs));
+    if (eq.serialize(played()) === live.sent) return;
     if (first) {
       // What this device kept is another EQ, so its name goes too.
       preset = { ...theirs, name: '' };
@@ -488,17 +547,19 @@
       if (event.button !== 0) return;
       stop();
       const key = `hold:${event.timeStamp}`;
-      run(key);
-      timer = setTimeout(() => { timer = setInterval(() => run(key), REPEAT_MS); }, HOLD_MS);
+      const fine = event.shiftKey; // as at the press, for the repeats too
+      run(key, fine);
+      timer = setTimeout(() => { timer = setInterval(() => run(key, fine), REPEAT_MS); }, HOLD_MS);
     });
     for (const type of ['pointerup', 'pointerleave', 'pointercancel']) button.addEventListener(type, stop);
-    button.addEventListener('click', (event) => { if (event.detail === 0) run(null); });
+    button.addEventListener('click', (event) => { if (event.detail === 0) run(null, event.shiftKey); });
     button.addEventListener('contextmenu', (event) => event.preventDefault());
   }
 
   // A value to type, a slider, and − and +. spec: label, unit, min and max (the slider's), low and
   // high (what typing reaches), log (a log slider), signed (the keyboard needs a minus), digits
-  // (decimals shown), fix (a slider's value tidied), step(value, ±1), get(), set(value, key).
+  // (decimals shown), fix (a slider's value tidied), step(value, ±1), fine (the same, for Shift),
+  // reset (a double-click's value), get(), set(value, key).
   function control(name, spec) {
     const box = document.querySelector(`[data-ctl="${name}"]`);
     const id = `ctl-${name}`;
@@ -511,28 +572,63 @@
       + `<button type="button" class="step" data-dir="1" aria-label="Raise ${word}"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>`
       + (spec.ends ? `<div class="ends" aria-hidden="true"><span>${spec.ends[0]}</span><span>${spec.ends[1]}</span></div>` : '');
     const input = $(id);
+    const label = box.querySelector('label');
     const range = box.querySelector('[type=range]');
     const span = spec.log ? Math.log(spec.max / spec.min) : spec.max - spec.min;
-    const toPos = (value) => Math.round(1000 * (spec.log ? Math.log(value / spec.min) : value - spec.min) / span);
-    const fromPos = (pos) => spec.fix(spec.log ? spec.min * Math.exp(span * pos / 1000) : spec.min + span * pos / 1000);
+    const posOf = (value) => 1000 * (spec.log ? Math.log(value / spec.min) : value - spec.min) / span;
+    const valueAt = (pos) => (spec.log ? spec.min * Math.exp(span * pos / 1000) : spec.min + span * pos / 1000);
+    const toPos = (value) => Math.round(posOf(value));
+    const fromPos = (pos) => spec.fix(valueAt(pos));
     let sliding = false;
+    let shift = null; // a Shift-drag's start: the pointer's x, and the value's position
 
-    range.addEventListener('pointerdown', () => { sliding = true; });
-    for (const type of ['pointerup', 'pointercancel']) range.addEventListener(type, () => { sliding = false; });
+    range.addEventListener('pointerdown', (event) => {
+      if (!event.shiftKey) {
+        sliding = true;
+        return;
+      }
+      // A Shift-drag is finer, and the native slider doesn't jump.
+      event.preventDefault();
+      range.setPointerCapture(event.pointerId);
+      shift = { x: event.clientX, pos: posOf(spec.get()) };
+    });
+    range.addEventListener('pointermove', (event) => {
+      if (!shift) return;
+      const pos = clamp(shift.pos + (event.clientX - shift.x) / range.getBoundingClientRect().width * 1000 * FINE, 0, 1000);
+      spec.set(+valueAt(pos).toFixed(spec.digits[1]), `range:${name}`);
+    });
+    for (const type of ['pointerup', 'pointercancel']) {
+      range.addEventListener(type, () => {
+        sliding = false;
+        if (shift) steps.key = null;
+        shift = null;
+      });
+    }
     range.addEventListener('input', () => spec.set(fromPos(Number(range.value)), `range:${name}`));
     range.addEventListener('change', () => {
       sliding = false;
       steps.key = null;
+      show(spec.get()); // where the value went, if the set was refused
     });
     input.addEventListener('change', () => {
-      const value = readNumber(input.value, name === 'freq');
+      const value = readNumber(input.value, name === 'freq' || name === 'toneFreq');
       if (value !== null) spec.set(clamp(value, spec.low, spec.high), null);
       show(spec.get(), true);
     });
     input.addEventListener('keydown', (event) => { if (event.key === 'Enter') input.blur(); });
     input.addEventListener('focus', () => input.select());
     for (const button of box.querySelectorAll('.step')) {
-      hold(button, (key) => spec.set(spec.step(spec.get(), Number(button.dataset.dir)), key));
+      hold(button, (key, fine) => spec.set((fine && spec.fine ? spec.fine : spec.step)(spec.get(), Number(button.dataset.dir)), key));
+    }
+    if (spec.reset !== undefined) {
+      const tip = `Double-click resets to ${decimals(spec.reset, spec.digits)}${spec.unit ? ` ${spec.unit}` : ''}. Shift for finer.`;
+      for (const el of [label, range]) {
+        el.title = tip;
+        el.addEventListener('dblclick', () => {
+          spec.set(spec.reset, null);
+          show(spec.get(), true); // the label's click may have focused the box
+        });
+      }
     }
 
     function show(value, force = false) {
@@ -553,7 +649,7 @@
   };
   const lineStep = (tick) => (value, dir) => +(value + dir * tick).toFixed(2);
   const bandGet = (name) => () => preset.bands[picked]?.[name] ?? 0;
-  const bandSet = (name) => (value, key) => editBand(picked, (band) => { band[name] = value; }, key);
+  const bandSet = (name) => (value, key) => { if (preset.bands[picked]) setField(picked, name, value, key); };
 
   let controls = null;
 
@@ -562,39 +658,57 @@
       freq: control('freq', {
         label: 'Frequency', unit: 'Hz', min: eq.FREQ_MIN, max: eq.FREQ_MAX, low: eq.FREQ_MIN, high: eq.FREQ_MAX,
         log: true, digits: [0, 2], fix: fix3, step: ratioStep(2 ** (1 / 48), fix3, 1), get: bandGet('freq'), set: bandSet('freq'),
+        fine: ratioStep(2 ** (1 / 192), fixed(1), 0.1), reset: eq.newBand().freq,
       }),
       gain: control('gain', {
         label: 'Gain', unit: 'dB', min: -eq.GAIN_MAX, max: eq.GAIN_MAX, low: -eq.GAIN_MAX, high: eq.GAIN_MAX,
         signed: true, digits: [1, 2], fix: fixed(1), step: lineStep(0.1), get: bandGet('gain'), set: bandSet('gain'),
+        fine: lineStep(0.01), reset: 0,
       }),
       q: control('q', {
         label: 'Q', unit: '', min: eq.Q_MIN, max: eq.Q_MAX, low: eq.Q_MIN, high: eq.Q_MAX,
         log: true, digits: [2, 3], fix: fixed(2), step: ratioStep(2 ** (1 / 24), fixed(2), 0.01), get: bandGet('q'), set: bandSet('q'),
+        fine: ratioStep(2 ** (1 / 96), fixed(3), 0.001), reset: eq.newBand().q,
       }),
       preamp: control('preamp', {
         label: 'Level', unit: 'dB', min: -30, max: 6, low: eq.PREAMP_MIN, high: eq.PREAMP_MAX,
-        signed: true, digits: [1, 2], fix: fixed(1), step: lineStep(0.1),
+        signed: true, digits: [1, 2], fix: fixed(1), step: lineStep(0.1), fine: lineStep(0.01), reset: 0,
         get: () => preset.preamp, set: (value, key) => commit({ ...preset, preamp: value }, key),
       }),
       balance: control('balance', {
         label: 'Balance', unit: 'dB', min: -eq.BALANCE_MAX, max: eq.BALANCE_MAX, low: -eq.BALANCE_MAX, high: eq.BALANCE_MAX,
-        signed: true, digits: [1, 2], fix: fixed(1), step: lineStep(0.1), ends: ['Left', 'Right'],
+        signed: true, digits: [1, 2], fix: fixed(1), step: lineStep(0.1), fine: lineStep(0.01), reset: 0, ends: ['Left', 'Right'],
         get: () => preset.balance, set: (value, key) => commit({ ...preset, balance: value }, key),
       }),
     };
     // The slider and − are Poweramp's knob, boost only, − stopping at 0; typed, a knob cuts too, as the
     // Q2's shelves can.
-    const knobStep = (value, dir) => {
-      const next = lineStep(0.1)(value, dir);
+    const knobStep = (tick) => (value, dir) => {
+      const next = lineStep(tick)(value, dir);
       return value >= 0 && next < 0 ? 0 : next;
     };
     for (const which of Object.keys(pa.KNOBS)) {
       controls[which] = control(which, {
         label: KNOB_NAMES[which], unit: 'dB', min: 0, max: pa.KNOB_MAX, low: -eq.GAIN_MAX, high: eq.GAIN_MAX,
-        signed: true, digits: [1, 2], fix: fixed(1), step: knobStep,
+        signed: true, digits: [1, 2], fix: fixed(1), step: knobStep(0.1), fine: knobStep(0.01), reset: 0,
         get: () => pa.knob(preset, which), set: (value, key) => turnKnob(which, value, key),
       });
     }
+    controls.tilt = control('tilt', {
+      label: 'Slope', unit: 'dB/oct', min: -tl.MAX, max: tl.MAX, low: -tl.MAX, high: tl.MAX, signed: true,
+      digits: [2, 2], fix: (value) => +(Math.round(value * 20) / 20).toFixed(2), step: lineStep(0.05), fine: lineStep(0.01),
+      reset: 0, ends: ['Darker', 'Brighter'], get: () => preset.tilt.slope, set: (value, key) => setTilt({ slope: value }, key),
+    });
+    controls.toneFreq = control('toneFreq', {
+      label: 'Tone', unit: 'Hz', min: eq.FREQ_MIN, max: eq.FREQ_MAX, low: eq.FREQ_MIN, high: eq.FREQ_MAX, log: true,
+      digits: [0, 1], fix: fix3, step: ratioStep(2 ** (1 / 12), fix3, 1), fine: ratioStep(2 ** (1 / 48), fixed(1), 0.1),
+      reset: 1000, get: () => tone.freq, set: (value) => setTone({ freq: value }),
+    });
+    controls.toneLevel = control('toneLevel', {
+      label: 'Level', unit: 'dB', min: -60, max: 0, low: -60, high: 0, signed: true,
+      digits: [0, 1], fix: fixed(0), step: lineStep(1), fine: lineStep(0.1), reset: -20,
+      get: () => tone.level, set: (value) => setTone({ level: value }),
+    });
     const shelf = (which) => `${hertz(pa.KNOBS[which].freq)}, Q ${pa.KNOBS[which].q}`;
     setText($('toneNote'), `As Poweramp's knobs: a low shelf at ${shelf('bass')} and a high shelf at ${shelf('treble')}, each its own band. `
       + "Close to Poweramp's sound, but not checked against it.");
@@ -634,7 +748,7 @@
   function rangeFor(points) {
     if (points[0]?.m !== undefined) return RANGE_MAX;
     let most = 0;
-    for (const point of points) most = Math.max(most, Math.abs(point.left), Math.abs(point.right));
+    for (const point of points) most = Math.max(most, Math.abs(point.left), Math.abs(point.right), Math.abs(point.t ?? 0));
     for (const band of preset.bands) if (band.on) most = Math.max(most, Math.abs(band.gain));
     return clamp(Math.ceil((most + 1) / RANGE_STEP) * RANGE_STEP, RANGE_MIN, RANGE_MAX);
   }
@@ -675,16 +789,15 @@
     const points = [];
     for (let i = 0; i < n; i += 1) {
       const f = 10 ** (LOG_LOW + LOG_SPAN * i / (n - 1));
-      points.push({ f, ...eq.response(preset, f, rate) });
+      points.push({ f, ...eq.response(played(), f, rate) });
     }
-    // A measurement under the EQ, and its target, on the page only: an exported picture is the EQ's.
+    // A measurement under the EQ, and a target, on the page only: an exported picture is the EQ's. A
+    // target alone is drawn too, lined up at 500 Hz, the shape to EQ toward.
     const under = !still && shown;
-    const aim = under && shownTarget();
-    if (under) {
-      for (const point of points) {
-        point.m = squigLib.at(shown.points, point.f);
-        if (aim) point.t = squigLib.at(aim, point.f);
-      }
+    const aim = !still && shownTarget();
+    for (const point of points) {
+      if (under) point.m = squigLib.at(shown.points, point.f);
+      if (aim) point.t = squigLib.at(aim, point.f);
     }
     const range = !still && (drag || pinch) && scale ? scale.range : zoom ?? rangeFor(points);
     const s = {
@@ -738,10 +851,10 @@
     // The curves: the measurement as measured, faint; each band's own where asked, the picked band's,
     // the whole EQ's, and the measurement with it, bold, these faded while the Q2 isn't playing it.
     context.lineJoin = 'round';
-    if (under) {
+    if (under || aim) {
       context.save();
       context.lineWidth = 1.5;
-      curve(context, s, points.map((point) => ({ f: point.f, gain: point.m })), 'gain', colours.faint);
+      if (under) curve(context, s, points.map((point) => ({ f: point.f, gain: point.m })), 'gain', colours.faint);
       if (aim) {
         context.lineWidth = 2;
         context.setLineDash([7, 5]);
@@ -762,6 +875,14 @@
         curve(context, s, own(item), 'gain', bandColour(item));
         context.restore();
       });
+      // The tilt's own curve, drawn as a band's is.
+      if (preset.tilt.slope) {
+        const tilted = { bands: tl.bands(preset.tilt) };
+        context.save();
+        context.globalAlpha *= 0.55;
+        curve(context, s, points.map((point) => ({ f: point.f, gain: eq.response(tilted, point.f, rate).left })), 'gain', colours.accent);
+        context.restore();
+      }
     }
     const band = preset.bands[picked];
     if (!still && band?.on && band.gain) {
@@ -886,10 +1007,24 @@
       context.restore();
     }
 
+    // The tone's line, while its bar is open: dashed while it's silent. Not in a picture.
+    if (!still && tone.open) {
+      const x = Math.round(s.x(tone.freq)) + 0.5;
+      context.save();
+      context.strokeStyle = colours.accent;
+      context.globalAlpha = 0.5;
+      if (!tone.on) context.setLineDash([4, 4]);
+      context.beginPath();
+      context.moveTo(x, gap.top);
+      context.lineTo(x, gap.top + plotH);
+      context.stroke();
+      context.restore();
+    }
+
     // Inspect: a line at the mouse, and the curve's gain there.
     if (inspect && mouse && mouse.x >= gap.left && mouse.x <= gap.left + plotW) {
       const f = s.freqAt(mouse.x);
-      const { left, right } = eq.response(preset, f, rate);
+      const { left, right } = eq.response(played(), f, rate);
       const x = Math.round(mouse.x) + 0.5;
       context.save();
       context.strokeStyle = colours.text;
@@ -944,8 +1079,8 @@
     }
     const split = scale.points.some((point) => Math.abs(point.left - point.right) > 0.01);
     const legend = $('legend');
-    legend.hidden = !split && !shown;
-    legend.querySelector('.key-e').hidden = split || !shown;
+    legend.hidden = !split && !shown && !shownTarget();
+    legend.querySelector('.key-e').hidden = split || !(shown || shownTarget());
     for (const key of legend.querySelectorAll('.key-l, .key-r')) key.hidden = !split;
     for (const key of legend.querySelectorAll('.key-m, .key-q')) key.hidden = !shown;
     legend.querySelector('.key-t').hidden = !shownTarget();
@@ -993,7 +1128,7 @@
 
   // Whether a mouse at this point, on no dot, is on the 0 dB line inside the plot.
   const onZero = ({ x, y }) => !!scale && x >= scale.gap.left && x <= scale.gap.left + scale.plotW
-    && Math.abs(y - scale.y(0)) <= ZERO_REACH && preset.bands.length < eq.MAX_BANDS;
+    && Math.abs(y - scale.y(0)) <= ZERO_REACH && used() < eq.MAX_BANDS;
 
   // A tick under the finger, where the phone has one and the page may use it.
   const buzz = (event) => {
@@ -1197,6 +1332,7 @@
     syncTable();
     syncBand();
     syncTop();
+    syncTone();
     if (!(drag || pinch) || now - sideAt > SIDE_MS) {
       syncOutput();
       sideAt = now;
@@ -1220,7 +1356,9 @@
     $('note3eq').hidden = !(live.on && live.mode === '3eq');
     $('compare').hidden = !live.on;
     radios($('compare'), live.mode === 'peq' ? 'on' : live.mode === 'off' ? 'off' : '');
-    const badge = !live.on ? '' : live.mode === 'off' ? 'EQ off: you hear the music without it' : live.mode === '3eq' ? 'The Q2 plays its 3-band EQ' : '';
+    $('ab').hidden = !live.on;
+    $('ab').disabled = live.mode !== 'peq';
+    const badge = ab ? `No EQ, matched ${signed(ab.match, 1)} dB` : !live.on ? '' : live.mode === 'off' ? 'EQ off: you hear the music without it' : live.mode === '3eq' ? 'The Q2 plays its 3-band EQ' : '';
     $('graphBadge').hidden = !badge;
     setText($('graphBadge'), badge);
     $('undo').disabled = !steps.past.length;
@@ -1255,8 +1393,8 @@
       chip.setAttribute('aria-label', `Band ${index + 1}: ${knob ? `${KNOB_NAMES[knob]}, ` : ''}${TYPE_NAMES[band.type]}, ${hertz(band.freq)}, ${signed(band.gain)} dB`
         + `${band.channel === 'all' ? '' : `, ${CHANNEL_NAMES[band.channel]} only`}${band.on ? '' : ', off'}`);
     });
-    setText($('count'), `${bands.length} of ${eq.MAX_BANDS}`);
-    $('add').disabled = bands.length >= eq.MAX_BANDS;
+    setText($('count'), `${bands.length} of ${eq.MAX_BANDS - tl.count(preset.tilt)}`);
+    $('add').disabled = used() >= eq.MAX_BANDS;
     $('sort').disabled = bands.length < 2;
     if (picked !== stripPicked && strip.children[picked]) {
       stripPicked = picked;
@@ -1371,16 +1509,19 @@
     controls.preamp.show(preset.preamp);
     controls.balance.show(preset.balance);
     for (const which of Object.keys(pa.KNOBS)) controls[which].show(pa.knob(preset, which));
+    controls.tilt.show(preset.tilt.slope);
+    $('tiltMid').checked = preset.tilt.exclude;
     const turned = Object.keys(pa.KNOBS).filter((which) => pa.knob(preset, which));
     setText($('toneSum'), turned.map((which) => `${KNOB_NAMES[which]} ${signed(pa.knob(preset, which))}`).join(' · ') || 'Off');
+    setText($('tiltSum'), preset.tilt.slope ? `${signed(preset.tilt.slope, 2)} dB/oct${preset.tilt.exclude ? ' · mids flat' : ''}` : 'Off');
     radios($('rate'), String(rate));
-    const cut = eq.autoPreamp(preset);
+    const cut = eq.autoPreamp(played());
     setText($('autoNote'), preset.auto
       ? `Auto cuts ${signed(cut)} dB at 48 kHz. The Q2 works it out again for each song's sample rate.`
       : `Auto would cut ${signed(cut)} dB at 48 kHz.`);
-    const { power, at } = eq.peak(preset, rate, eq.FREQ_MIN);
+    const { power, at } = eq.peak(played(), rate, eq.FREQ_MIN);
     setText($('peak'), power > 1 ? `Loudest boost ${signed(10 * Math.log10(power))} dB at ${hertz(at)}.` : 'No boost anywhere.');
-    fillWarnings($('warnings'), eq.warnings(preset, rate));
+    fillWarnings($('warnings'), eq.warnings(played(), rate));
   }
 
   /* ---------- Presets ---------- */
@@ -1472,14 +1613,15 @@
   const SQUIG_MS = 20000;
   const squig = {
     sites: null, site: 'superreview/', books: new Map(), layouts: new Map(), loading: false, error: null,
-    asked: 0, fetching: '', target: squigLib.TARGETS[0].name, targets: new Map(),
+    asked: 0, fetching: '', target: squigLib.TARGETS[0].name, targets: new Map(), reach: 1000,
+    picked: false, // the target was picked in its menu, so it's drawn with no measurement too
   };
   let shown = null; // { base, file, name, by, points }
 
   function keepSquig() {
     try {
       const pick = shown && { base: shown.base, file: shown.file, name: shown.name, by: shown.by };
-      localStorage.setItem(SHOWN_KEY, JSON.stringify({ site: squig.site, target: squig.target, shown: pick }));
+      localStorage.setItem(SHOWN_KEY, JSON.stringify({ site: squig.site, target: squig.target, picked: squig.picked, shown: pick, reach: squig.reach }));
     } catch {
       // Private browsing: kept for this visit only.
     }
@@ -1602,7 +1744,7 @@
     }
   }
 
-  const shownTarget = () => (shown && squig.target ? squig.targets.get(squig.target) : undefined);
+  const shownTarget = () => (squig.target && (shown || squig.picked) ? squig.targets.get(squig.target) : undefined);
 
   function syncShown() {
     $('shownBar').hidden = !shown;
@@ -1614,6 +1756,8 @@
     auto.hidden = !squig.target;
     auto.disabled = !shown; // a target that didn't load is asked for again
     auto.title = shown ? `Fit the bands to bring ${shown.name} to ${squig.target}` : '';
+    $('reach').hidden = auto.hidden;
+    radios($('reach'), String(squig.reach));
     markShown();
     invalidate();
   }
@@ -1693,7 +1837,7 @@
   // the measurement is.
   async function loadTarget() {
     const name = squig.target;
-    if (!name || !shown || squig.targets.has(name)) {
+    if (!name || (!shown && !squig.picked) || squig.targets.has(name)) {
       syncShown();
       return;
     }
@@ -1729,7 +1873,7 @@
       toast(`Fitting ${measured.name} to ${to}…`);
       await new Promise((resolve) => { setTimeout(resolve, 30); }); // the toast shows before the fit's work
       if (!still()) return;
-      const { bands } = fitLib.fit({ measurement: [measured.points], target });
+      const { bands } = fitLib.fit({ measurement: [measured.points], target, reach: squig.reach });
       if (!bands.length) {
         toast(`${measured.name} is on ${to} already: no band would bring it closer.`);
         return;
@@ -1737,7 +1881,7 @@
       // The target in the name, unless a long name would lose it.
       const named = eq.cleanName(`${measured.name} (${to})`);
       const name = named.endsWith(`(${eq.cleanName(to)})`) ? named : eq.cleanName(measured.name);
-      load({ ok: true, preset: { name, auto: true, preamp: 0, balance: 0, bands } }, 'by AutoEQ');
+      load({ ok: true, preset: { name, auto: true, preamp: 0, balance: 0, bands, tilt: preset.tilt } }, 'by AutoEQ');
     } catch (error) {
       notice("AutoEQ couldn't fit it", error.message);
     } finally {
@@ -1755,7 +1899,9 @@
       return;
     }
     if (typeof kept?.site === 'string') squig.site = kept.site;
+    squig.picked = kept?.picked === true;
     if (kept?.target === '' || squigLib.TARGETS.some((target) => target.name === kept?.target)) squig.target = kept.target;
+    if (kept?.reach === 1000 || kept?.reach === 10000) squig.reach = kept.reach;
     const pick = kept?.shown;
     if (typeof pick?.file !== 'string' || typeof pick.name !== 'string'
       || !/^https:\/\/([a-z0-9-]+\.)?squig\.link\/([\w-]+\/)*$/i.test(String(pick.base))) return;
@@ -1851,12 +1997,13 @@
     $('saveGo').textContent = replace ? 'Replace' : 'Save';
     $('saveGo').classList.toggle('danger', replace);
     $('saveGo').classList.toggle('primary', !replace);
+    $('saveDownload').hidden = replace;
     $('saveError').hidden = true;
   }
 
   function syncSave() {
     setText($('savePath'), `Saves as EQ/${eq.fileName($('saveName').value)} on the card.`);
-    fillWarnings($('saveWarn'), eq.warnings(preset, rate));
+    fillWarnings($('saveWarn'), eq.warnings(played(), rate));
   }
 
   function openSave() {
@@ -1864,6 +2011,14 @@
     saveStep(false);
     syncSave();
     $('dlgSave').showModal();
+  }
+
+  // The same file to this device instead of the card: a download, or the share sheet where there is one.
+  async function saveDownload() {
+    const name = eq.cleanName($('saveName').value);
+    if (name !== preset.name) commit({ ...preset, name });
+    $('dlgSave').close();
+    await exportEq();
   }
 
   async function saveGo() {
@@ -1876,7 +2031,7 @@
     $('saveCancel').disabled = true;
     let words = null;
     try {
-      const response = await api('PUT', cardPath(file, replace ? '&replace=1' : ''), eq.serialize(preset));
+      const response = await api('PUT', cardPath(file, replace ? '&replace=1' : ''), eq.serialize(played()));
       const body = await json(response);
       if (response.status === 409 && !replace) {
         $('replaceText').textContent = `“${eq.nameOfFile(file)}” is already on the card.`;
@@ -1942,7 +2097,7 @@
 
   async function exportEq() {
     const name = eq.fileName(preset.name);
-    if (await saveFile(new File([eq.serialize(preset)], name, { type: 'text/plain' }))) toast(`Downloaded ${name}.`);
+    if (await saveFile(new File([eq.serialize(played())], name, { type: 'text/plain' }))) toast(`Downloaded ${name}.`);
   }
 
   // For other apps: kind is wavelet, biquad:<rate>, wav:<rate> or png.
@@ -1951,22 +2106,22 @@
     const at = Number(rateText);
     const base = eq.fileName(preset.name).replace(/\.txt$/, '');
     const k = at ? `${+(at / 1000).toFixed(1)}k` : '';
-    if (what !== 'png' && !preset.bands.some((band) => band.on && band.gain)) {
+    if (what !== 'png' && !played().bands.some((band) => band.on && band.gain)) {
       toast('No band changes the sound yet, so there is nothing to export.');
       return;
     }
     let file;
     let notes = [];
     if (what === 'wavelet') {
-      const out = formats.wavelet(preset);
+      const out = formats.wavelet(played());
       file = new File([out.text], `${base} Wavelet.txt`, { type: 'text/plain' });
       notes = out.notes;
     } else if (what === 'biquad') {
-      const out = formats.biquads(preset, at);
+      const out = formats.biquads(played(), at);
       file = new File([out.text], `${base} biquads ${k}.txt`, { type: 'text/plain' });
       notes = out.notes;
     } else if (what === 'wav') {
-      const out = formats.convolution(preset, at);
+      const out = formats.convolution(played(), at);
       file = new File([out.data], `${base} ${k}.wav`, { type: 'audio/wav' });
       notes = out.notes;
     } else {
@@ -1992,13 +2147,13 @@
   // event the page fills; on HTTPS the API is there.
   // Auto's preamp is the Q2's, worked out as it plays, so the text has none: the figure, for the app it goes to.
   const copiedWords = () => (preset.auto
-    ? `The EQ is copied, as text. Its preamp is Auto, so the text has none: set ${signed(eq.autoPreamp(preset))} dB where you paste it.`
+    ? `The EQ is copied, as text. Its preamp is Auto, so the text has none: set ${signed(eq.autoPreamp(played()))} dB where you paste it.`
     : 'The EQ is copied, as text.');
 
   async function copyEq() {
     if (window.isSecureContext && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(eq.serialize(preset));
+        await navigator.clipboard.writeText(eq.serialize(played()));
         toast(copiedWords());
         return;
       } catch {
@@ -2019,7 +2174,7 @@
   function onCopy(event) {
     if (!copying && (typingIn(event.target) || String(window.getSelection()).trim() || modalOpen())) return;
     event.preventDefault();
-    event.clipboardData.setData('text/plain', eq.serialize(preset));
+    event.clipboardData.setData('text/plain', eq.serialize(played()));
     if (!copying) toast(copiedWords());
   }
 
@@ -2088,6 +2243,7 @@
   function show(name, first = false) {
     if (!first) scrolls[view] = scroller(view)?.scrollTop ?? window.scrollY;
     view = name;
+    if (name !== 'eq' && !wide.matches) stopTone(); // a phone's graph goes off the EQ tab, and the tone's Stop with it
     $('app').dataset.view = name;
     for (const tab of document.querySelectorAll('.tabs [role=tab]')) {
       const on = tab.dataset.view === name;
@@ -2290,6 +2446,7 @@
         break;
       case 'b': case 'B': if (once) bypassAll(); break;
       case 'v': case 'V': if (once) toggleCurves(); break;
+      case 'g': case 'G': if (once) toggleTone(); break;
       case 'f': case 'F': if (once) fit(); break;
       case 'c': case 'C':
         if (!once) break;
@@ -2366,6 +2523,81 @@
     }
   }
 
+  /* ---------- The tone generator ---------- */
+
+  // A steady sine from this device, at the level the EQ gives it, to sweep by ear for peaks and dips.
+  const tone = { on: false, open: false, freq: 1000, level: -20, side: 'all', audio: null };
+
+  function setTone(change) {
+    Object.assign(tone, change);
+    tone.freq = clamp(tone.freq, eq.FREQ_MIN, eq.FREQ_MAX);
+    tone.level = clamp(tone.level, -60, 0);
+    invalidate();
+  }
+
+  // The audio is built on the first Play, inside its click: a browser starts sound only on a press.
+  function playTone() {
+    if (!tone.audio) {
+      const context = new AudioContext();
+      const osc = context.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = tone.freq;
+      const left = context.createGain();
+      const right = context.createGain();
+      left.gain.value = 0; // silent until the first paint sets the level
+      right.gain.value = 0;
+      const merger = context.createChannelMerger(2);
+      osc.connect(left);
+      osc.connect(right);
+      left.connect(merger, 0, 0);
+      right.connect(merger, 0, 1);
+      merger.connect(context.destination);
+      osc.start();
+      tone.audio = { context, osc, left, right };
+    }
+    tone.audio.context.resume();
+    tone.on = true;
+    invalidate();
+  }
+
+  // The gains fall now, not at the next paint, as a hidden page doesn't paint.
+  function stopTone() {
+    tone.on = false;
+    if (tone.audio) {
+      const { context, left, right } = tone.audio;
+      for (const gain of [left, right]) gain.gain.setTargetAtTime(0, context.currentTime, 0.02);
+    }
+    invalidate();
+  }
+
+  // Closing the bar stops the tone too.
+  function toggleTone() {
+    if (tone.open) stopTone();
+    setTone({ open: !tone.open });
+  }
+
+  // Each frame's tone: the bar and its controls, and each side's gain. A steady sine through the EQ is
+  // only a gain: the level, the preamp, the EQ's gain at the tone, and the balance's cut.
+  function syncTone() {
+    controls.toneFreq.show(tone.freq);
+    controls.toneLevel.show(tone.level);
+    radios($('toneSide'), tone.side);
+    setText($('tonePlay'), tone.on ? 'Stop' : 'Play');
+    $('toneBar').hidden = !tone.open;
+    $('tone').setAttribute('aria-pressed', String(tone.open));
+    if (!tone.audio) return;
+    const { context, osc, left, right } = tone.audio;
+    const now = context.currentTime;
+    osc.frequency.setTargetAtTime(tone.freq, now, 0.01);
+    if (!tone.on) return; // silent: the gains are at 0 already, from stopTone
+    const preamp = preset.auto ? eq.autoPreamp(played()) : preset.preamp;
+    const at = eq.response(played(), tone.freq, 48000);
+    // Capped at 0 dB; silent when the side picker leaves that side out.
+    const gainOf = (dB, side) => (tone.side === 'all' || tone.side === side ? 10 ** (Math.min(dB, 0) / 20) : 0);
+    left.gain.setTargetAtTime(gainOf(tone.level + preamp + at.left - Math.max(preset.balance, 0), 'L'), now, 0.02);
+    right.gain.setTargetAtTime(gainOf(tone.level + preamp + at.right + Math.min(preset.balance, 0), 'R'), now, 0.02);
+  }
+
   /* ---------- Events ---------- */
 
   function bind() {
@@ -2395,11 +2627,38 @@
     $('redo').addEventListener('click', redo);
     $('curves').addEventListener('click', toggleCurves);
     $('inspect').addEventListener('click', toggleInspect);
+    $('tone').addEventListener('click', toggleTone);
+    $('toneClose').addEventListener('click', toggleTone);
+    $('tonePlay').addEventListener('click', () => (tone.on ? stopTone() : playTone()));
+    $('toneSide').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-value]');
+      if (button) setTone({ side: button.dataset.value });
+    });
+    // A band at the tone, cut or boosted by 4 dB, on the side the picker has.
+    $('tonePeak').addEventListener('click', () => addBand(Math.round(tone.freq), -4, { q: 5, channel: tone.side }));
+    $('toneDip').addEventListener('click', () => addBand(Math.round(tone.freq), 4, { q: 5, channel: tone.side }));
     $('fit').addEventListener('click', fit);
     $('compare').addEventListener('click', (event) => {
       const button = event.target.closest('[data-value]');
       if (button) setMode(button.dataset.value === 'on');
     });
+    // A/B is held: the mouse or a finger, or Space and Enter on the focused button.
+    $('ab').addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      $('ab').setPointerCapture(event.pointerId);
+      startAb();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('ab').addEventListener(type, stopAb);
+    $('ab').addEventListener('contextmenu', (event) => event.preventDefault());
+    $('ab').addEventListener('keydown', (event) => {
+      if (event.key !== ' ' && event.key !== 'Enter') return;
+      event.preventDefault(); // the page's Space (Inspect) doesn't take it
+      if (!event.repeat) startAb();
+    });
+    $('ab').addEventListener('keyup', (event) => { if (event.key === ' ' || event.key === 'Enter') stopAb(); });
+    $('ab').addEventListener('blur', stopAb);
+    window.addEventListener('blur', stopAb);
     $('add').addEventListener('click', () => addBand());
     $('sort').addEventListener('click', sortBands);
     $('strip').addEventListener('click', (event) => {
@@ -2453,7 +2712,10 @@
     for (const name of ['type', 'channel']) {
       $(name).addEventListener('click', (event) => {
         const button = event.target.closest('[data-value]');
-        if (button) editBand(picked, (band) => { band[name] = button.dataset.value; });
+        if (!button) return;
+        const knob = preset.bands[picked] && pa.knobOf(preset.bands[picked]);
+        if (knob) toast(`${KNOB_NAMES[knob]} is Poweramp's knob: it stays a shelf on both sides.`);
+        else editBand(picked, (band) => { band[name] = button.dataset.value; });
       });
     }
     $('del').addEventListener('click', () => removeBand(picked));
@@ -2461,8 +2723,9 @@
       const button = event.target.closest('[data-value]');
       if (!button) return;
       const auto = button.dataset.value === 'auto';
-      commit({ ...preset, auto, preamp: auto ? preset.preamp : Number(eq.autoPreamp(preset).toFixed(1)) });
+      commit({ ...preset, auto, preamp: auto ? preset.preamp : Number(eq.autoPreamp(played()).toFixed(1)) });
     });
+    $('tiltMid').addEventListener('change', (event) => setTilt({ exclude: event.target.checked }));
     $('rate').addEventListener('click', (event) => {
       const button = event.target.closest('[data-value]');
       if (!button) return;
@@ -2527,6 +2790,13 @@
     $('squigRetry').addEventListener('click', loadSquig);
     $('shownChip').addEventListener('click', clearShown);
     $('autoEq').addEventListener('click', autoEq);
+    $('reach').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-value]');
+      if (!button) return;
+      squig.reach = Number(button.dataset.value);
+      keepSquig();
+      syncShown();
+    });
     const targets = $('squigTarget');
     for (const [kind, label] of squigLib.TARGET_KINDS) {
       const group = document.createElement('optgroup');
@@ -2536,6 +2806,7 @@
     }
     targets.addEventListener('change', () => {
       squig.target = targets.value;
+      squig.picked = true;
       keepSquig();
       loadTarget();
     });
@@ -2575,6 +2846,7 @@
       }
     });
     $('saveGo').addEventListener('click', saveGo);
+    $('saveDownload').addEventListener('click', saveDownload);
     $('saveCancel').addEventListener('click', () => $('dlgSave').close());
 
     $('pinForm').addEventListener('submit', submitPin);
@@ -2618,10 +2890,14 @@
     });
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') store();
-      else if (live.known) readState();
+      if (document.visibilityState === 'hidden') {
+        stopAb();
+        stopTone();
+        store();
+      } else if (live.known) readState();
     });
     window.addEventListener('pagehide', store);
+    window.addEventListener('pagehide', stopTone);
     // A new theme, picked here, the system's, or one an app showing this page picked (Q2Theme.pick).
     window.addEventListener('q2-theme', () => {
       syncTheme();
@@ -2660,6 +2936,7 @@
   syncTheme();
   if (typeof navigator.canShare === 'function') {
     $('exportLabel').textContent = 'Share';
+    $('saveDownload').textContent = 'Share';
     $('export').querySelector('use').setAttribute('href', '#i-share');
   }
   if (MAC) {
@@ -2671,6 +2948,7 @@
     }
   }
   restoreShown();
+  loadTarget();
   $('squigTarget').value = squig.target;
   show(VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'eq', true);
   readState(true);

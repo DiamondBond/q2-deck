@@ -13,6 +13,7 @@
 <script src="eq.js" defer></script>
 <script src="formats.js" defer></script>
 <script src="poweramp.js" defer></script>
+<script src="tilt.js" defer></script>
 <script src="squig.js" defer></script>
 <script src="fit.js" defer></script>
 <script src="app.js" defer></script>
@@ -115,14 +116,31 @@
         <button id="redo" type="button" class="icon-btn" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z"><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg></button>
         <button id="curves" type="button" class="icon-btn toggle mouse-only" aria-pressed="false" aria-label="Each band's curve" title="Each band's curve (V)" aria-keyshortcuts="V"><svg class="i" aria-hidden="true"><use href="#i-curves"/></svg></button>
         <button id="inspect" type="button" class="icon-btn toggle mouse-only" aria-pressed="false" aria-label="Inspect the curve" title="Inspect the curve (Space)" aria-keyshortcuts="Space"><svg class="i" aria-hidden="true"><use href="#i-inspect"/></svg></button>
+        <button id="tone" type="button" class="btn small toggle" aria-pressed="false" title="A tone to find peaks and dips by ear (G)" aria-keyshortcuts="G"><svg class="i" aria-hidden="true"><use href="#i-wave"/></svg>Tone</button>
         <div id="compare" class="seg compare" role="radiogroup" aria-label="What the Q2 plays" title="EQ on or off on the Q2 (C)" aria-keyshortcuts="C" hidden>
           <button type="button" role="radio" aria-checked="false" data-value="on">EQ on</button>
           <button type="button" role="radio" aria-checked="false" data-value="off">EQ off</button>
         </div>
+        <button id="ab" type="button" class="btn small ab" title="Hold to hear the music without the EQ, at the same loudness" hidden>A/B</button>
+      </div>
+      <div id="toneBar" class="tone-bar" hidden>
+        <button id="tonePlay" type="button" class="btn small">Play</button>
+        <div class="ctl" data-ctl="toneFreq"></div>
+        <div class="ctl" data-ctl="toneLevel"></div>
+        <div id="toneSide" class="seg" role="radiogroup" aria-label="Which side plays">
+          <button type="button" role="radio" aria-checked="false" data-value="L">Left</button>
+          <button type="button" role="radio" aria-checked="false" data-value="all">Both</button>
+          <button type="button" role="radio" aria-checked="false" data-value="R">Right</button>
+        </div>
+        <button id="tonePeak" type="button" class="btn small" title="Cut 4 dB here, Q 5">I hear a peak</button>
+        <button id="toneDip" type="button" class="btn small" title="Boost 4 dB here, Q 5">I hear a dip</button>
+        <button id="toneClose" type="button" class="icon-btn ghost" aria-label="Close the tone generator"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <p class="muted small">The tone plays from this phone or computer, not the Q2, so put the headphones on here. It plays at the level the EQ gives it.</p>
       </div>
       <div id="shownBar" class="shown-bar" hidden>
         <button id="shownChip" type="button" class="chip-btn shown-chip"><span id="shownName"></span><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
         <button id="autoEq" type="button" class="btn small" hidden>AutoEQ</button>
+        <div id="reach" class="seg reach" role="radiogroup" aria-label="How far up AutoEQ corrects" hidden><button type="button" role="radio" data-value="1000">to 1 kHz</button><button type="button" role="radio" data-value="10000">to 10 kHz</button></div>
       </div>
       <ul id="warnings" class="warnings" hidden></ul>
     </div>
@@ -190,6 +208,13 @@
           <div class="ctl" data-ctl="bass"></div>
           <div class="ctl" data-ctl="treble"></div>
           <p id="toneNote" class="muted small"></p>
+        </details>
+
+        <details class="card fold">
+          <summary><span class="fold-title">Tilt</span><span id="tiltSum" class="fold-sum"></span><svg class="i fold-i" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="ctl" data-ctl="tilt"></div>
+          <label class="switch tilt-mid"><span>Exclude midrange</span><input id="tiltMid" type="checkbox" role="switch"></label>
+          <p class="muted small">Turns the whole curve about 500 Hz. With the midrange excluded, 183 Hz to 2.17 kHz stay as they are. The Q2 plays the tilt as 7 of its 30 bands, which its own EQ page shows.</p>
         </details>
 
         <section class="card" aria-labelledby="outTitle">
@@ -302,7 +327,7 @@
 
 <dialog id="dlgSave" aria-labelledby="saveTitle">
   <div id="saveAsk">
-    <h2 id="saveTitle">Save to the card</h2>
+    <h2 id="saveTitle">Save</h2>
     <label class="field-label" for="saveName">Name</label>
     <input id="saveName" class="text-in" type="text" placeholder="My EQ" maxlength="60" spellcheck="false" autocomplete="off" enterkeyhint="done">
     <p id="savePath" class="muted small"></p>
@@ -316,6 +341,7 @@
   <p id="saveError" class="error" role="alert" hidden></p>
   <div class="dlg-buttons">
     <button id="saveCancel" type="button" class="btn">Cancel</button>
+    <button id="saveDownload" type="button" class="btn" title="Save the file to this device instead">Download</button>
     <button id="saveGo" type="button" class="btn primary" autofocus>Save</button>
   </div>
 </dialog>
@@ -356,6 +382,7 @@
         <dt><kbd>C</kbd></dt><dd>EQ on or off on the Q2</dd>
         <dt><kbd>B</kbd></dt><dd>Every band off, or on</dd>
         <dt><kbd>V</kbd></dt><dd>Each band's curve</dd>
+        <dt><kbd>G</kbd></dt><dd>The tone generator</dd>
         <dt><kbd>F</kbd></dt><dd>Fit the curve to the graph</dd>
         <dt><kbd>/</kbd></dt><dd>Search the presets</dd>
         <dt><kbd>?</kbd></dt><dd>This list</dd>
@@ -382,6 +409,9 @@
         <dt>Wheel on the graph</dt><dd>Zoom the dB scale</dd>
         <dt>Click the 0 dB line</dt><dd>Add a band there, and drag it</dd>
         <dt>Double-click</dt><dd>Add a band</dd>
+        <dt>Double-click a slider</dt><dd>Reset it, or its name</dd>
+        <dt>Drag a slider, − or +</dt><dd><kbd>Shift</kbd> finer</dd>
+        <dt>Hold A/B</dt><dd>No EQ on the Q2, at the EQ's level</dd>
         <dt>Drop a file</dt><dd>Open it</dd>
       </dl>
     </section>
