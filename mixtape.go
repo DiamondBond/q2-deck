@@ -29,7 +29,7 @@ import (
 // q2app lacks mix=1 is too old to have the verb, and counts as none. With none, /api/mixes and
 // /api/mix answer 404 and the page shows no Mixes.
 
-// mixWait is how long a mix may take: Last.fm's and ListenBrainz's ask the network.
+// mixWait is how long a mix may take: Similar Artists' and ListenBrainz's ask the network.
 var mixWait = time.Minute
 
 // mixOne runs one verb at a time: each reads the whole library.

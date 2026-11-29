@@ -160,7 +160,7 @@ From the `.lrc` beside the song (`Song.lrc` or `Song.LRC`), else its lyrics tag.
   ```json
   {"today": {"name": "Your mix for Sunday", "sub": "Like Band", "key": "artist 1a2b3c4d"}, "recent": [{"name": "Deep Cuts", "sub": "12 songs · 2026-11-29", "key": "recent 0"}], "lastfm": true, "listenbrainz": false, "heard": 1830, "songs": 1987}
   ```
-  `today` is null before any plays are counted. `lastfm` and `listenbrainz` say whether Mixtape has that username, and `heard` how many songs Mixtape has heard (the mixes by sound need them).
+  `today` is null before any plays are counted. `listenbrainz` says whether Mixtape has that username (`lastfm` is always true: Similar Artists needs none), and `heard` how many songs Mixtape has heard (the mixes by sound need them).
 - `POST /api/mix` `{"key": "deep"}`: a new mix, which goes into Recent Mixes.
   ```json
   {"key": "deep", "name": "Deep Cuts", "said": "", "songs": [{"id": 4123, "path": "/mnt/mmc/Band/Album/03 Song.flac", "title": "Song", "artist": "Band", "sec": 241, "track": "9f3c1a0b2d4e"}]}
@@ -170,7 +170,7 @@ From the `.lrc` beside the song (`Song.lrc` or `Song.LRC`), else its lyrics tag.
 - `POST /api/mix` `{"key": "deep", "op": "save", "ids": [4123, …]}`: that mix saved as Mixtape's **Save as Playlist** saves it, `_explaylist_data/Deep Cuts Mixtape 2026-11-29.m3u`, which Q2 Pod adds to its Playlists: `{"saved": true, "said": "“Deep Cuts Mixtape 2026-11-29” joins Playlists once nothing plays and you've left the Library"}`. Deck reads the card again, so `/api/playlists` lists it.
 - Errors: 400 for a key or op not listed here, 404 without Mixtape or for a `track` not in the library, 502 when Mixtape didn't answer within the minute or answered nothing Deck could read.
 
-The Last.fm and ListenBrainz mixes ask the network, as on the Q2 (Mixtape reads the Last.fm key from `.scrobble.ini`), and take as long as it does.
+The Similar Artists and ListenBrainz mixes ask the network, as on the Q2, and take as long as it does.
 
 ## The Q2's screen: `GET /api/screen`
 

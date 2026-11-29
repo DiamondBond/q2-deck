@@ -21,7 +21,7 @@ import (
 // computer. A save writes the playlist into the card's _explaylist_data, as Mixtape's does.
 
 var mixNames = map[string]string{"shuffle": "Shuffle", "forgotten": "Forgotten Favourites",
-	"never": "Never Played", "deep": "Deep Cuts", "lastfm": "Last.fm Similar Artists",
+	"never": "Never Played", "deep": "Deep Cuts", "lastfm": "Similar Artists",
 	"listenbrainz": "ListenBrainz Picks"}
 
 type mixSong struct {
