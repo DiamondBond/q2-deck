@@ -125,6 +125,10 @@
       </div>
       <div id="toneBar" class="tone-bar" hidden>
         <button id="tonePlay" type="button" class="btn small">Play</button>
+        <div id="toneOut" class="seg" role="radiogroup" aria-label="Where the tone plays" hidden>
+          <button type="button" role="radio" aria-checked="false" data-value="q2">Q2</button>
+          <button type="button" role="radio" aria-checked="false" data-value="here">This device</button>
+        </div>
         <div class="ctl" data-ctl="toneFreq"></div>
         <div class="ctl" data-ctl="toneLevel"></div>
         <div id="toneSide" class="seg" role="radiogroup" aria-label="Which side plays">
@@ -135,7 +139,9 @@
         <button id="tonePeak" type="button" class="btn small" title="Cut 4 dB here, Q 5">I hear a peak</button>
         <button id="toneDip" type="button" class="btn small" title="Boost 4 dB here, Q 5">I hear a dip</button>
         <button id="toneClose" type="button" class="icon-btn ghost" aria-label="Close the tone generator"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
-        <p class="muted small">The tone plays from this phone or computer, not the Q2, so put the headphones on here. It plays at the level the EQ gives it.</p>
+        <p id="toneNoteHere" class="muted small">The tone plays from this phone or computer, not the Q2, so put the headphones on here. It plays at the level the EQ gives it.</p>
+        <p id="toneNoteQ2" class="muted small" hidden>The tone plays on the Q2, at its volume (the wheel there). Press and hold Back on the Q2 to give its output back.</p>
+        <p id="toneNoteWait" class="muted small" hidden>On the Q2, go to Library → Apps → EQ Studio → Tone Generator.</p>
       </div>
       <div id="shownBar" class="shown-bar" hidden>
         <button id="shownChip" type="button" class="chip-btn shown-chip"><span id="shownName"></span><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>

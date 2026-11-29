@@ -41,9 +41,10 @@ const presetLimit = 16 << 10 // the firmware's PEQ_FILE_LIMIT
 
 // Studio is what the API reads and writes.
 type Studio struct {
-	EQ   *Bridge
-	Dir  string // EQ Studio's folder on the card, with presets.json.gz: there only while the card is
-	Card string // the card's mount point, its EQ folder the presets the Q2 imports
+	EQ       *Bridge
+	Dir      string // EQ Studio's folder on the card, with presets.json.gz: there only while the card is
+	Card     string // the card's mount point, its EQ folder the presets the Q2 imports
+	ToneFile string // the tone file the Q2's screen run reads (tone.go); "" when the Q2 can't play a tone
 }
 
 // Routes puts the API on mux under prefix ("/", or "/eq/"): presets.json, then the rest through
@@ -53,6 +54,8 @@ func (s *Studio) Routes(mux *http.ServeMux, prefix string, api func(http.Handler
 	mux.HandleFunc("GET "+prefix+"api/state", api(s.state))
 	mux.HandleFunc("PUT "+prefix+"api/eq", api(s.putEQ))
 	mux.HandleFunc("PUT "+prefix+"api/mode", api(s.putMode))
+	mux.HandleFunc("PUT "+prefix+"api/tone", api(s.putTone))
+	mux.HandleFunc("DELETE "+prefix+"api/tone", api(s.deleteTone))
 	mux.HandleFunc("GET "+prefix+"api/card", api(s.cardList))
 	mux.HandleFunc("GET "+prefix+"api/card/file", api(s.cardGet))
 	mux.HandleFunc("PUT "+prefix+"api/card/file", api(s.cardPut))
@@ -72,9 +75,10 @@ func refuse(rw http.ResponseWriter, code int, msg string) {
 
 var okReply = map[string]bool{"ok": true}
 
-// state is whether the Q2 takes the EQ live and, if it does, what it has now.
+// state is whether the Q2 takes the EQ live and, if it does, what it has now, and the tone.
 func (s *Studio) state(rw http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"live": false, "mode": nil, "preset": nil, "error": nil}
+	out := map[string]any{"live": false, "mode": nil, "preset": nil, "error": nil,
+		"tone": map[string]bool{"q2": s.toneQ2(), "up": s.toneUp()}}
 	if s.EQ.Live() {
 		out["live"] = true
 		a, err := s.EQ.Ask("get")

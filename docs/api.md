@@ -17,7 +17,7 @@ Errors are `{"error":"<sentence for a person>"}` with a 4xx/5xx status.
 
 ```json
 {
-  "name": "Deck", "version": "1.2.0",
+  "name": "Deck", "version": "1.3.0",
   "player": true,
   "screen": true,
   "library": {"state": "ready", "tracks": 1987, "albums": 160, "artists": 90, "scanned": 1987, "total": 1987, "etag": "\"a1b2\""}
@@ -201,9 +201,11 @@ There only while [EQ Studio](https://github.com/DiamondBond/q2-eq-studio) is ins
 
 `/eq/` is EQ Studio's page, for a frame in Deck's (its `Content-Security-Policy` lets it read squig.link and be framed by Deck's page alone), and its API is EQ Studio's own, the same paths with `/eq/` before them and the same JSON, behind Deck's sign-in: Deck's cookie, `X-Q2: 1` on a change, and `POST /eq/api/login` as `POST /api/login`.
 
-- `GET /eq/api/state`: `{"live": true, "mode": "peq", "preset": "<the Q2's PEQ as preset text>", "error": null}`. `live` is false (the rest null) on a Q2 Pod without the caps word `eq`; `mode` is `off`, `3eq` or `peq`; `error` is why the Q2 didn't answer.
+- `GET /eq/api/state`: `{"live": true, "mode": "peq", "preset": "<the Q2's PEQ as preset text>", "error": null, "tone": {"q2": true, "up": false}}`. `live` is false (the rest null) on a Q2 Pod without the caps word `eq`; `mode` is `off`, `3eq` or `peq`; `error` is why the Q2 didn't answer. `tone.q2` is whether the Q2 can play the tone (Q2 Pod's caps word `screen`), `tone.up` whether EQ Studio's Tone Generator is open on the Q2.
 - `PUT /eq/api/eq`, the body a preset as text (Equalizer APO's, as the card's `EQ` folder holds them, 16 KB at most, 413 over): it plays at once. `{"ok": true, "mode": "peq"}`, or `{"ok": false, "error": "line 2: <why>"}` when the Q2 refuses it.
 - `PUT /eq/api/mode` `{"on": false}`: the EQ off, or on. `{"ok": true, "mode": "off"}`.
+- `PUT /eq/api/tone` `{"on": true, "freq": 1000, "level": -20, "side": "all", "left": -20, "right": -20}`: the tone for the Q2's Tone Generator (Library → Apps → EQ Studio), `side` `all`, `L` or `R`, and each side's dBFS with the EQ's gain in, or `null` for silent. The page sends it every 2 s while it plays there; one not sent again for 20 s goes silent. `{"ok": true, "up": false}`; 400 for a body that isn't one, 503 when the Q2 can't play it.
+- `DELETE /eq/api/tone`: the Tone Generator ends and the Q2 has its output back. `{"ok": true}`.
 - Both answer 503 on a Q2 Pod without the live EQ.
 - `GET /eq/api/card`: `{"files": [{"name": "HD 600", "file": "HD 600.txt", "size": 412, "mtime": 1795902914}]}`, the card's `EQ` folder.
 - `GET`, `PUT` (the preset's text; 409 when there's one by that name, unless `&replace=1`) and `DELETE /eq/api/card/file?name=HD%20600.txt`: one of them. A name ends in `.txt`, without `/ \ : * ? " < > |` or a dot first (400). 503 while the card is away (USB storage).

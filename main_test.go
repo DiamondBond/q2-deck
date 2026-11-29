@@ -574,7 +574,7 @@ func TestEQ(t *testing.T) {
 		{"GET", "/eq/api/state", "", `"live":true,"mode":"peq"`},
 		{"PUT", "/eq/api/eq", "Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41\n", `{"mode":"peq","ok":true}`},
 		{"PUT", "/eq/api/mode", `{"on":false}`, `{"mode":"off","ok":true}`},
-		{"GET", "/eq/api/state", "", `"mode":"off","preset":"Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41\n"}`},
+		{"GET", "/eq/api/state", "", `"mode":"off","preset":"Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41\n","tone":{"q2":true,"up":false}}`},
 		{"PUT", "/eq/api/card/file?name=Mine.txt", "Filter 1: ON PK Fc 100 Hz Gain 2 dB Q 1\n", `{"ok":true}`},
 		{"GET", "/eq/api/card", "", `"file":"Mine.txt"`},
 	} {

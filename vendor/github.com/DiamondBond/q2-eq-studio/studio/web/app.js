@@ -19,6 +19,7 @@
   const TIMEOUT_MS = 10000;
   const CATALOGUE_MS = 60000;
   const CALM_MS = 350; // "Sending" holds this long after the last answer, so a drag doesn't flicker
+  const TONE_BEAT_MS = 2000; // the Q2's tone, sent again: it goes silent after 20 s without, and says if it's up
   const SIDE_MS = 120; // Output's sums run this often through a drag
   const HOLD_MS = 420; // a held − or + repeats after this
   const REPEAT_MS = 70;
@@ -328,8 +329,8 @@
   const problem = (response, body) => body.error || `The Q2 answered ${response.status}.`;
   const reason = (error) => (error.name === 'TimeoutError' ? "The Q2 didn't answer in time." : UNREACHABLE);
 
-  // local: the app says this Q2 Pod can't take an EQ. on: it can.
-  const live = { known: false, local: false, on: false, mode: null, busy: false, queue: [], sent: null, error: null, calm: 0 };
+  // local: the app says this Q2 Pod can't take an EQ. on: it can. tone: the Q2 can play the tone (q2), and its tone screen is up (up).
+  const live = { known: false, local: false, on: false, mode: null, busy: false, queue: [], sent: null, error: null, calm: 0, tone: { q2: false, up: false } };
   let ab = null; // A/B: { match } while the button is held, else null
 
   function setError(text, retry) {
@@ -455,6 +456,8 @@
       invalidate();
       return;
     }
+    live.tone.q2 = body.tone?.q2 === true;
+    setToneUp(body.tone?.up === true);
     if (!body.live) {
       goLocal();
       return;
@@ -2525,8 +2528,15 @@
 
   /* ---------- The tone generator ---------- */
 
-  // A steady sine from this device, at the level the EQ gives it, to sweep by ear for peaks and dips.
-  const tone = { on: false, open: false, freq: 1000, level: -20, side: 'all', audio: null };
+  // A steady sine to sweep by ear for peaks and dips. Out 'here': from this device, at the level the EQ gives
+  // it. Out 'q2' (once the Q2 can play it): the same gains go to the Q2, which plays them while its tone screen
+  // is up. q2ok: the user has said yes to the Q2 this session.
+  const tone = { on: false, open: false, freq: 1000, level: -20, side: 'all', audio: null, out: 'q2', q2ok: false };
+  const onQ2 = () => tone.out === 'q2' && live.tone.q2;
+  let beatTimer = 0; // re-sends the tone while the Q2 is picked and ours, or its screen is up
+  let toneSending = false;
+  let toneWaiting = false; // a send came while one was out
+  let toneLast = ''; // the body the Q2 last had, as text
 
   function setTone(change) {
     Object.assign(tone, change);
@@ -2535,8 +2545,24 @@
     invalidate();
   }
 
+  // Each side's dB at the tone, capped at 0: the level, the preamp, the EQ's gain at the tone, and the balance's
+  // cut. null for a side the side picker leaves out. A steady sine through the EQ is only a gain.
+  function toneGains() {
+    const preamp = preset.auto ? eq.autoPreamp(played()) : preset.preamp;
+    const at = eq.response(played(), tone.freq, 48000);
+    const side = (dB, which) => (tone.side === 'all' || tone.side === which ? Math.min(dB, 0) : null);
+    return {
+      left: side(tone.level + preamp + at.left - Math.max(preset.balance, 0), 'L'),
+      right: side(tone.level + preamp + at.right + Math.min(preset.balance, 0), 'R'),
+    };
+  }
+
   // The audio is built on the first Play, inside its click: a browser starts sound only on a press.
   function playTone() {
+    if (onQ2()) {
+      playQ2();
+      return;
+    }
     if (!tone.audio) {
       const context = new AudioContext();
       const osc = context.createOscillator();
@@ -2560,6 +2586,46 @@
     invalidate();
   }
 
+  // On the Q2 the tone waits for the Q2's screen: a Play before it's up is held, and the Wait note says why.
+  async function playQ2() {
+    if (!(await confirmQ2())) return;
+    tone.on = true;
+    invalidate();
+  }
+
+  // Asks before the Q2's music pauses. A screen already up is the Q2's own yes.
+  async function confirmQ2() {
+    if (!tone.q2ok && !live.tone.up) {
+      tone.q2ok = await ask({
+        title: 'Play the tone on the Q2?',
+        text: "On the Q2, go to Library → Apps → EQ Studio → Tone Generator. Its music pauses where it is, and the tone has its output until you switch back here or press and hold Back on the Q2.",
+        yes: 'Use the Q2',
+        no: 'Cancel',
+      });
+    }
+    if (live.tone.up) tone.q2ok = true;
+    return tone.q2ok;
+  }
+
+  // This device ends the Q2's screen. Q2 asks first, and Cancel puts This device on.
+  async function pickOutput(value) {
+    if (value === 'here') {
+      if (tone.out === 'here') return;
+      stopTone();
+      endQ2();
+      tone.out = 'here';
+    } else {
+      if (onQ2() && tone.q2ok) return;
+      if (await confirmQ2()) {
+        stopTone();
+        tone.out = 'q2';
+      } else {
+        tone.out = 'here';
+      }
+    }
+    invalidate();
+  }
+
   // The gains fall now, not at the next paint, as a hidden page doesn't paint.
   function stopTone() {
     tone.on = false;
@@ -2570,32 +2636,123 @@
     invalidate();
   }
 
-  // Closing the bar stops the tone too.
+  // Closing the bar stops the tone too, and the Q2's screen with it.
   function toggleTone() {
-    if (tone.open) stopTone();
+    if (tone.open) {
+      stopTone();
+      endQ2();
+    }
     setTone({ open: !tone.open });
   }
 
-  // Each frame's tone: the bar and its controls, and each side's gain. A steady sine through the EQ is
-  // only a gain: the level, the preamp, the EQ's gain at the tone, and the balance's cut.
+  // The page lets go of the Q2: nothing more is sent until the next yes, and the timers stop.
+  function letGoQ2() {
+    tone.q2ok = false;
+    toneLast = '';
+    clearInterval(beatTimer);
+    beatTimer = 0;
+  }
+
+  // The Q2's screen ends here: DELETE gives its output back. Errors are ignored, as the Q2 goes silent by itself.
+  async function endQ2() {
+    const held = onQ2() && (tone.q2ok || live.tone.up);
+    letGoQ2();
+    if (!held) return;
+    try {
+      const response = await api('DELETE', 'api/tone');
+      if (response.ok) live.tone.up = false;
+    } catch {
+      // The Q2 goes silent by itself.
+    }
+  }
+
+  // The Q2's screen, as its replies and state say it. When it ends while the page has the tone there, the Q2
+  // gave its output back.
+  function setToneUp(up) {
+    const was = live.tone.up;
+    live.tone.up = up;
+    if (up === was) return;
+    toneLast = ''; // the same settings go again now: the Q2 may just have come up
+    invalidate();
+    if (!up && tone.q2ok && onQ2()) {
+      stopTone();
+      letGoQ2();
+      toast('The Q2 has its output back.');
+    }
+  }
+
+  // The Q2's tone: one request at a time, the newest settings after it. Settings the Q2 has are not sent again,
+  // but a heartbeat sends them, as the Q2 goes silent after 20 s with no PUT.
+  async function sendTone(beat = false) {
+    if (!onQ2() || !(tone.q2ok || live.tone.up)) return;
+    if (toneSending) {
+      toneWaiting = true;
+      return;
+    }
+    const gains = toneGains();
+    const cent = (dB) => (dB === null ? null : Math.round(dB * 100) / 100);
+    const body = {
+      on: tone.on,
+      freq: Math.round(tone.freq),
+      level: Math.round(tone.level * 10) / 10,
+      side: tone.side,
+      left: cent(gains.left),
+      right: cent(gains.right),
+    };
+    const text = JSON.stringify(body);
+    if (text === toneLast && !beat) return;
+    toneLast = text;
+    toneSending = true;
+    let failure = null;
+    try {
+      const response = await api('PUT', 'api/tone', body);
+      const reply = await json(response);
+      if (!response.ok) failure = problem(response, reply);
+      else if (tone.q2ok || live.tone.up) setToneUp(reply.up === true); // a reply after the page let go is stale
+    } catch (error) {
+      failure = reason(error);
+    }
+    toneSending = false;
+    if (failure) {
+      toast(failure);
+      stopTone();
+    }
+    if (toneWaiting) {
+      toneWaiting = false;
+      sendTone();
+    }
+  }
+
+  // Each frame's tone: the bar and its controls, the output and its note, the Q2's tone and the timers that
+  // keep it, then each side's gain here.
   function syncTone() {
     controls.toneFreq.show(tone.freq);
     controls.toneLevel.show(tone.level);
     radios($('toneSide'), tone.side);
+    radios($('toneOut'), onQ2() ? 'q2' : 'here');
+    $('toneOut').hidden = !live.tone.q2;
     setText($('tonePlay'), tone.on ? 'Stop' : 'Play');
     $('toneBar').hidden = !tone.open;
     $('tone').setAttribute('aria-pressed', String(tone.open));
+    const shown = !onQ2() ? 'toneNoteHere' : live.tone.up ? 'toneNoteQ2' : tone.q2ok ? 'toneNoteWait' : 'toneNoteHere';
+    for (const id of ['toneNoteHere', 'toneNoteQ2', 'toneNoteWait']) $(id).hidden = id !== shown;
+    // While the bar is open on the Q2 and the Q2 is ours or its screen is up, the tone goes again every beat: its
+    // replies say when the screen comes up, and when it goes.
+    if (tone.open && onQ2() && (tone.q2ok || live.tone.up)) beatTimer ||= setInterval(() => sendTone(true), TONE_BEAT_MS);
+    else {
+      clearInterval(beatTimer);
+      beatTimer = 0;
+    }
+    sendTone();
     if (!tone.audio) return;
     const { context, osc, left, right } = tone.audio;
     const now = context.currentTime;
     osc.frequency.setTargetAtTime(tone.freq, now, 0.01);
-    if (!tone.on) return; // silent: the gains are at 0 already, from stopTone
-    const preamp = preset.auto ? eq.autoPreamp(played()) : preset.preamp;
-    const at = eq.response(played(), tone.freq, 48000);
-    // Capped at 0 dB; silent when the side picker leaves that side out.
-    const gainOf = (dB, side) => (tone.side === 'all' || tone.side === side ? 10 ** (Math.min(dB, 0) / 20) : 0);
-    left.gain.setTargetAtTime(gainOf(tone.level + preamp + at.left - Math.max(preset.balance, 0), 'L'), now, 0.02);
-    right.gain.setTargetAtTime(gainOf(tone.level + preamp + at.right + Math.min(preset.balance, 0), 'R'), now, 0.02);
+    if (!tone.on || onQ2()) return; // silent: the gains are at 0 already, from stopTone
+    const gains = toneGains();
+    const gainOf = (dB) => (dB === null ? 0 : 10 ** (dB / 20));
+    left.gain.setTargetAtTime(gainOf(gains.left), now, 0.02);
+    right.gain.setTargetAtTime(gainOf(gains.right), now, 0.02);
   }
 
   /* ---------- Events ---------- */
@@ -2633,6 +2790,10 @@
     $('toneSide').addEventListener('click', (event) => {
       const button = event.target.closest('[data-value]');
       if (button) setTone({ side: button.dataset.value });
+    });
+    $('toneOut').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-value]');
+      if (button) pickOutput(button.dataset.value);
     });
     // A band at the tone, cut or boosted by 4 dB, on the side the picker has.
     $('tonePeak').addEventListener('click', () => addBand(Math.round(tone.freq), -4, { q: 5, channel: tone.side }));

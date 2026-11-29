@@ -188,7 +188,9 @@ func (w *web) eqInstalled() bool {
 // page, its API behind Deck's sign-in, and Deck's PIN for its sign-in screen. The presets are EQ
 // Studio's own presets.json.gz, and the card's EQ folder is the one EQ Studio and the Q2 use.
 func (w *web) eq() http.Handler {
-	s := &studio.Studio{EQ: w.a.eq, Dir: w.eqDir(), Card: w.a.opts.card}
+	// The tone file is EQ Studio's: its own binary is the Q2's Tone Generator screen that reads it.
+	s := &studio.Studio{EQ: w.a.eq, Dir: w.eqDir(), Card: w.a.opts.card,
+		ToneFile: filepath.Join(w.a.opts.tmp, "q2-eq-studio.tone")}
 	page := sync.OnceValue(func() *pageFiles { return loadPage("", studio.Page) }) // read once it's asked for
 	mux := http.NewServeMux()
 	mux.Handle("GET /eq/", http.StripPrefix("/eq", http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {

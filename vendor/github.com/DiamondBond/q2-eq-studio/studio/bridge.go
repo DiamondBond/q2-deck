@@ -46,11 +46,14 @@ type Answer struct {
 
 var ErrNoAnswer = errors.New("The Q2 didn't answer")
 
-// Live is whether the firmware takes an EQ, read each time: an update can change it.
-func (b *Bridge) Live() bool {
+// Has is whether the firmware's caps list word, read each time: an update can change them.
+func (b *Bridge) Has(word string) bool {
 	caps, _ := os.ReadFile(b.Caps)
-	return slices.Contains(strings.Fields(string(caps)), "eq")
+	return slices.Contains(strings.Fields(string(caps)), word)
 }
+
+// Live is whether the firmware takes an EQ.
+func (b *Bridge) Live() bool { return b.Has("eq") }
 
 // Ask sends body (get, on, off or a preset) and waits for its answer, or ErrNoAnswer.
 func (b *Bridge) Ask(body string) (Answer, error) {
