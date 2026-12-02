@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/DiamondBond/q2-deck/internal/mdns"
 	"github.com/DiamondBond/q2-deck/internal/player"
 	"github.com/DiamondBond/q2-deck/internal/q2spot"
+	"github.com/DiamondBond/q2-deck/internal/qr"
 )
 
 // quietGroup is a network where nobody else answers: the responder probes, takes the name and hears
@@ -197,5 +199,42 @@ func TestDefaultHost(t *testing.T) {
 	a = &app{set: settings{Host: "q2deck-2"}}
 	if r := a.newResponder(); r.Host != "q2deck-2" {
 		t.Fatal(r.Host)
+	}
+}
+
+func TestHomeQR(t *testing.T) {
+	a, h := testApp(t, false)
+	c := signedIn(a)
+	if rw := do(h, "GET", "/api/home/qr", "", nil, false); rw.Code != 401 {
+		t.Fatalf("signed out: %d", rw.Code)
+	}
+	if rw := do(h, "GET", "/api/home/qr", "", c, false); rw.Code != 404 {
+		t.Fatalf("no Wi-Fi, no name: %d", rw.Code)
+	}
+	svg := func(url string) string {
+		code, err := qr.Encode([]byte(url))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(qrSVG(code))
+	}
+	a.mu.Lock()
+	a.addr = "192.168.1.50:8030"
+	a.mu.Unlock()
+	rw := do(h, "GET", "/api/home/qr", "", c, false)
+	if rw.Code != 200 || rw.Header().Get("Content-Type") != "image/svg+xml" || rw.Header().Get("Cache-Control") != "no-store" ||
+		rw.Body.String() != svg("http://192.168.1.50:8030/?k="+a.set.Key) {
+		t.Fatalf("Wi-Fi: %d %v", rw.Code, rw.Header())
+	}
+	if !strings.HasPrefix(rw.Body.String(), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 `) || !strings.Contains(rw.Body.String(), "M4 4h1v1h-1z") {
+		t.Fatalf("not a code with its quiet zone: %.120s", rw.Body)
+	}
+	r := httptest.NewRequest("GET", "/api/home/qr?here=https", nil)
+	r.Host = "q2-pod.tail1234.ts.net:8030"
+	r.AddCookie(c)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if rec.Body.String() != svg("https://q2-pod.tail1234.ts.net:8030/?k="+a.set.Key) {
+		t.Fatal("a tailnet's address")
 	}
 }

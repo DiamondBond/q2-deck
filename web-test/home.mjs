@@ -1,6 +1,7 @@
 // Deck on a Home Screen, against the simulator: a page opened at a Wi-Fi IP moves to the .local name
 // (signed in, its place kept), stays put when the name can't be reached or after Back, its manifest
-// signs an icon in, and Settings' Home Screen group and Start with Wi-Fi work. The browser goes
+// signs an icon in, and Settings' Home Screen group, its Add to Home Screen button (as an iPhone, an
+// Android phone and a computer) and Start with Wi-Fi work. The browser goes
 // through two small proxies here, so the sandbox needs neither that IP nor mDNS: one sends every host
 // to the simulator, the other refuses the .local name.
 //
@@ -48,8 +49,14 @@ async function step(name, fn) {
   }
 }
 
-async function context(via) {
-  const ctx = await browser.newContext({ proxy: { server: via.url }, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+const UA = {
+  iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1',
+  pixel: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36',
+};
+
+async function context(via, { userAgent, desktop = false } = {}) {
+  const ctx = await browser.newContext({ proxy: { server: via.url }, userAgent,
+    ...(desktop ? { viewport: { width: 1280, height: 860 } } : { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }) });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`page: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/404|401|ERR_EMPTY_RESPONSE|ERR_CONNECTION_CLOSED/.test(m.text())) errors.push(`console: ${m.text()}`); });
@@ -60,7 +67,7 @@ const groupText = (page) => page.evaluate(() => [...document.querySelectorAll('.
   .find((g) => g.querySelector('.group-title')?.textContent === 'Home Screen')?.innerText ?? '');
 
 {
-  const { ctx, page } = await context(through);
+  const { ctx, page } = await context(through, { userAgent: UA.iphone });
 
   await step('from the Wi-Fi address, the page moves to the .local name, signed in, its place kept', async () => {
     await page.goto(`http://${WIFI}/?k=${KEY}#/settings`);
@@ -108,8 +115,64 @@ const groupText = (page) => page.evaluate(() => [...document.querySelectorAll('.
     // A new visit in the same tab: sessionStorage says the move was made once already.
     assert.equal(new URL(page.url()).host, WIFI);
   });
+
+  await step('there, Add to Home Screen goes to the .local name first and shows the steps', async () => {
+    await page.goto(`http://${WIFI}/#/settings`);
+    await page.click('.add-btn');
+    await page.waitForURL((u) => u.host === LOCAL, { timeout: 8000 });
+    await page.waitForSelector('.add-dlg[open] .add-steps li', { timeout: 4000 });
+    assert.equal(new URL(page.url()).hash, '#/settings?add=1');
+  });
   await ctx.close();
 }
+
+const sheet = (page) => page.evaluate(() => {
+  const d = document.querySelector('.add-dlg[open]');
+  return d && { title: d.querySelector('h2').textContent, steps: [...d.querySelectorAll('.add-steps li')].map((li) => li.textContent),
+    icons: [...d.querySelectorAll('.add-icon use')].map((u) => u.getAttribute('href')), note: d.querySelector('.add-note')?.textContent ?? '',
+    qr: d.querySelector('.add-qr img')?.naturalWidth ?? null };
+});
+
+async function addFrom(via, url, opts) {
+  const { ctx, page } = await context(via, opts);
+  await page.goto(url);
+  await page.waitForSelector('.add-btn', { timeout: 8000 });
+  const label = (await page.textContent('.add-btn')).trim();
+  await page.click('.add-btn');
+  await page.waitForSelector('.add-dlg[open]', { timeout: 4000 });
+  await page.waitForTimeout(400); // the code's picture
+  const s = await sheet(page);
+  await page.click('.add-dlg .btn.primary');
+  await page.waitForFunction(() => !document.querySelector('.add-dlg'));
+  await ctx.close();
+  return { label, ...s };
+}
+
+await step("an iPhone's steps: ⋯, Share, Add to Home Screen, Add", async () => {
+  const s = await addFrom(through, `http://${LOCAL}/?k=${KEY}#/settings`, { userAgent: UA.iphone });
+  assert.equal(s.label, 'Add to Home Screen');
+  assert.equal(s.title, 'Add Deck to Your Home Screen');
+  assert.equal(s.steps.length, 3);
+  assert.match(s.steps[0], /⋯.*Share/);
+  assert.match(s.steps[1], /Add to Home Screen/);
+  assert.deepEqual(s.icons, ['#i-more', '#i-add-square', '#i-check']);
+  assert.equal(s.qr, null);
+  assert.equal(s.note, '');
+});
+
+await step("an Android phone's steps: ⋮, Add to Home screen", async () => {
+  const s = await addFrom(through, `http://${LOCAL}/?k=${KEY}#/settings`, { userAgent: UA.pixel });
+  assert.match(s.steps[0], /⋮/);
+  assert.match(s.steps[1], /Add to Home screen/);
+});
+
+await step("a computer's: a code to scan with the phone, then its own steps", async () => {
+  const s = await addFrom(through, `http://${LOCAL}/?k=${KEY}#/settings`, { desktop: true });
+  assert.equal(s.label, 'Add to Your Phone');
+  assert.equal(s.title, 'Deck on Your Phone');
+  assert.ok(s.qr > 0, 'no code');
+  assert.match(s.steps[1], /Install page as app/);
+});
 
 {
   const { ctx, page } = await context(refusing);
@@ -122,6 +185,12 @@ const groupText = (page) => page.evaluate(() => [...document.querySelectorAll('.
     assert.doesNotMatch(text, /Open at/);
     assert.match(text, /changes with the network/);
     assert.ok(await page.locator('.vgrid .tile, .group').count());
+  });
+  await step("there, Add to Home Screen shows the steps, and says the icon works on this Wi-Fi only", async () => {
+    await page.click('.add-btn');
+    await page.waitForSelector('.add-dlg[open]', { timeout: 4000 });
+    assert.equal(new URL(page.url()).host, WIFI);
+    assert.match((await sheet(page)).note, /this Wi-Fi only/);
   });
   await ctx.close();
 }

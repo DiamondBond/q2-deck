@@ -36,3 +36,79 @@ export function moveTo(url, hash) {
   if (!url) return null;
   return hash && hash !== '#' ? url + hash : url;
 }
+
+// The phone or computer and browser, for the steps that add Deck: 'iphone' (Safari on an iPhone or
+// iPad), 'ios-other' (another browser there), 'android-chrome', 'android-samsung', 'android-firefox',
+// 'android-other', 'mac-safari', 'desktop-chromium', 'desktop-firefox' or 'other'.
+export function deviceOf(ua = '', touchPoints = 0) {
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1); // iPadOS says Mac
+  if (ios) return /CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua) ? 'ios-other' : 'iphone';
+  if (/Android/.test(ua)) {
+    if (/SamsungBrowser/.test(ua)) return 'android-samsung';
+    if (/Firefox/.test(ua)) return 'android-firefox';
+    if (/Chrome\//.test(ua)) return 'android-chrome';
+    return 'android-other';
+  }
+  if (/Macintosh/.test(ua) && /Safari\//.test(ua) && !/Chrome|Chromium|Edg\//.test(ua)) return 'mac-safari';
+  if (/Firefox\//.test(ua)) return 'desktop-firefox';
+  if (/Chrome\/|Chromium\/|Edg\//.test(ua)) return 'desktop-chromium';
+  return 'other';
+}
+
+export const isPhone = (device) => /^(iphone|ios-|android)/.test(device);
+
+// The steps that put Deck on the Home Screen (or a computer's Dock or app list): each an icon from the
+// sprite and its text, **bold** for what's on the button.
+export function addSteps(device) {
+  switch (device) {
+    case 'iphone':
+      return [
+        { icon: 'more', text: 'Tap **⋯** beside the address bar, then **Share** (or **Share** right away, if Safari shows it)' },
+        { icon: 'add-square', text: 'Scroll down and tap **Add to Home Screen**' },
+        { icon: 'check', text: 'Leave **Open as Web App** on, if it’s there, and tap **Add**' },
+      ];
+    case 'ios-other':
+      return [
+        { icon: 'share', text: 'Tap **Share** (in Chrome, at the right of the address bar)' },
+        { icon: 'add-square', text: 'Tap **Add to Home Screen**' },
+        { icon: 'check', text: 'Tap **Add**' },
+      ];
+    case 'android-chrome':
+    case 'android-other':
+      return [
+        { icon: 'kebab', text: 'Tap **⋮** at the top right' },
+        { icon: 'add-square', text: 'Tap **Add to Home screen**' },
+        { icon: 'check', text: 'Tap **Add** (or **Install**)' },
+      ];
+    case 'android-samsung':
+      return [
+        { icon: 'menu', text: 'Tap **☰** at the bottom right' },
+        { icon: 'add-square', text: 'Tap **Add page to**, then **Home screen**' },
+        { icon: 'check', text: 'Tap **Add**' },
+      ];
+    case 'android-firefox':
+      return [
+        { icon: 'kebab', text: 'Tap **⋮**' },
+        { icon: 'add-square', text: 'Tap **Add to Home screen**' },
+        { icon: 'check', text: 'Tap **Add**' },
+      ];
+    case 'mac-safari':
+      return [
+        { icon: 'share', text: 'Choose **File**, then **Add to Dock**' },
+        { icon: 'check', text: 'Click **Add**' },
+      ];
+    case 'desktop-chromium':
+      return [
+        { icon: 'kebab', text: 'Open the browser’s menu, **⋮** (or **…** in Edge)' },
+        { icon: 'add-square', text: 'Choose **Cast, save, and share**, then **Install page as app** or **Create shortcut** (in Edge, **Apps**, then **Install this site as an app**)' },
+        { icon: 'check', text: 'Tick **Open as window**, if it asks, and click **Install** or **Create**' },
+      ];
+    default:
+      return [];
+  }
+}
+
+// The steps' text as runs: [text, bold] pairs, for **bold** marked words.
+export function runs(text) {
+  return String(text).split('**').map((t, i) => [t, i % 2 === 1]).filter(([t]) => t);
+}

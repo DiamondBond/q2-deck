@@ -39,6 +39,7 @@ func newWeb(a *app) http.Handler {
 	mux.HandleFunc("GET /api/hello", w.hello)
 	mux.HandleFunc("GET /api/home", w.api(w.home))
 	mux.HandleFunc("POST /api/home", w.api(w.setHome))
+	mux.HandleFunc("GET /api/home/qr", w.api(w.homeQR))
 	mux.HandleFunc("POST /api/login", w.login)
 	mux.HandleFunc("GET /api/info", w.api(w.info))
 	mux.HandleFunc("GET /api/events", w.api(w.events))

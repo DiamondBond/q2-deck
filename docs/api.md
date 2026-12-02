@@ -22,6 +22,7 @@ Errors are `{"error":"<sentence for a person>"}` with a 4xx/5xx status.
 
   `local` and `url` are null until the name is Deck's (probed, no other device answering for it), and with `-host off`. `followsWifi`: the firmware starts card apps with Wi-Fi (the word `wifi` in `/tmp/q2-addon.caps`).
 - `POST /api/home` `{"startWithWifi": true}`: Start with Wi-Fi on or off; answers `{"ok": true, "startWithWifi": true, "followsWifi": true}`.
+- `GET /api/home/qr`: an SVG QR code of the address that signs a phone in (the `.local` name's while it is answered, else the Q2's Wi-Fi address; with `?here=http` or `?here=https`, the address the request came to, a tailnet's). 404 with neither.
 - `GET /manifest.webmanifest`: with the cookie, its `start_url` is `/?k=<key>`, so an icon added from a signed-in page signs itself in. The page asks for it with `crossorigin="use-credentials"`; it is never cached.
 
 ## Info

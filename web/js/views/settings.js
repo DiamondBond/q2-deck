@@ -9,7 +9,8 @@ import { accentName } from '../accent-core.js';
 import { q2Accent, followingAccent, followAccent } from '../accent.js';
 import { page } from './common.js';
 import { eq } from './eq.js';
-import { homeState, setStartWithWifi, localReachable, place, standalone } from '../home.js';
+import { homeState, setStartWithWifi, localReachable, place, standalone, onInstallChange } from '../home.js';
+import { addToHomeScreen, openAddSheet, addLabel } from './addhome.js';
 
 const OUTPUTS = { jack: 'Headphones', bluetooth: 'Bluetooth', usb: 'USB', airplay: 'AirPlay' };
 
@@ -25,19 +26,26 @@ const WORKS = {
   localhost: 'This computer',
 };
 
-// The Home Screen: where this address works, the one that works on any Wi-Fi, and Start with Wi-Fi.
+// The Home Screen: the button that adds Deck, where this address works, and Start with Wi-Fi.
 function homeGroup(home, reachable, redraw) {
   const where = place();
-  const rows = [row('Works On', WORKS[where] || location.host)];
-  let foot = 'To add Deck: Share, then Add to Home Screen on an iPhone or iPad; ⋮, then Add to Home screen on Android.';
+  const installed = standalone();
+  const rows = [installed
+    ? row('On Your Home Screen', h('span.status-val', null, h('span.dot.ok'), 'Yes'))
+    : h('button.group-row.group-btn.add-btn', { type: 'button', onclick: addToHomeScreen },
+      icon('add-square'), h('span.grow', null, addLabel()), icon('forward', 'chev')),
+  row('Works On', WORKS[where] || location.host)];
+  let foot = null;
   if (where === 'lan' && home?.local && reachable) {
-    rows.push(h('a.group-row.group-btn', { href: home.url }, icon('device'),
-      h('span.grow', null, 'Open at ', h('b', null, home.local)), icon('forward', 'chev')));
-    foot = standalone()
-      ? `This icon is tied to the Q2's address on this Wi-Fi. Open Deck at ${home.local} and add it from there to have one that works on any Wi-Fi.`
-      : `This address changes with the network. Add Deck to your Home Screen from ${home.local}, which works on any Wi-Fi the Q2 is on.`;
+    if (installed) {
+      rows.push(h('a.group-row.group-btn', { href: home.url }, icon('device'),
+        h('span.grow', null, 'Open at ', h('b', null, home.local)), icon('forward', 'chev')));
+      foot = `This icon is tied to the Q2's address on this Wi-Fi. Open Deck at ${home.local} and add it from there to have one that works on any Wi-Fi.`;
+    } else {
+      foot = `Deck moves to ${home.local} first, which works on any Wi-Fi the Q2 is on.`;
+    }
   } else if (where === 'lan') {
-    foot = 'This address changes with the network: scan the Q2\'s code again on another Wi-Fi.';
+    foot = 'This address changes with the network, so an icon added here works on this Wi-Fi only.';
   }
   if (home?.followsWifi) {
     const sw = h('input.switch', { type: 'checkbox', role: 'switch', id: 'wifiStart', 'aria-describedby': 'wifiStartNote' });
@@ -62,7 +70,9 @@ function homeGroup(home, reachable, redraw) {
   return group('Home Screen', rows, foot);
 }
 
-export function settingsView() {
+let askedToAdd = false; // #/settings?add=1 opens the steps once a page load
+
+export function settingsView(route) {
   const p = page({ title: 'Settings', back: null });
   const body = h('div.page-body.settings');
   p.el.append(body);
@@ -137,6 +147,11 @@ export function settingsView() {
     );
   };
   draw();
+  if (route?.query?.add === '1' && !askedToAdd && !standalone()) {
+    askedToAdd = true;
+    requestAnimationFrame(() => openAddSheet());
+  }
+  const offInstall = onInstallChange(draw);
   homeState({ fresh: true }).then(async (state) => {
     home = state;
     draw();
@@ -152,5 +167,5 @@ export function settingsView() {
     if (val.lastChild.textContent !== text || shownAccent !== q2Accent()) draw();
   });
   const offLib = lib.onChange(draw);
-  return { el: p.el, destroy: () => { off(); offLib(); }, onInfo: draw };
+  return { el: p.el, destroy: () => { off(); offLib(); offInstall(); }, onInfo: draw };
 }

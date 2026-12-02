@@ -6,6 +6,33 @@ import { getJSON, postJSON } from './api.js';
 import { placeOf, shouldMove, moveTo } from './home-core.js';
 
 const TRIED = 'deck-moved';
+
+// The browser's own Install, where it offers one (Chrome and Edge, on a secure address such as a
+// tailnet's HTTPS): kept from the start, as it comes once, and asked only from a press.
+let installEvent = null;
+const installWatch = new Set();
+addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installEvent = event;
+  for (const f of installWatch) f();
+});
+addEventListener('appinstalled', () => {
+  installEvent = null;
+  for (const f of installWatch) f();
+});
+export const canInstall = () => !!installEvent;
+export function onInstallChange(f) {
+  installWatch.add(f);
+  return () => installWatch.delete(f);
+}
+export async function install() {
+  const event = installEvent;
+  if (!event) return false;
+  installEvent = null;
+  await event.prompt();
+  const choice = await event.userChoice.catch(() => null);
+  return choice?.outcome === 'accepted';
+}
 const LOOK_MS = 2500;
 
 export const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;

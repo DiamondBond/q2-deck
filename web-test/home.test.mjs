@@ -1,7 +1,7 @@
 // node --test web-test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeOf, shouldMove, moveTo } from '../web/js/home-core.js';
+import { placeOf, shouldMove, moveTo, deviceOf, isPhone, addSteps, runs } from '../web/js/home-core.js';
 
 test('placeOf: Wi-Fi addresses, .local, tailnets', () => {
   for (const h of ['192.168.1.50', '10.0.0.7', '172.16.4.2', '172.31.255.1', '169.254.3.3']) assert.equal(placeOf(h), 'lan', h);
@@ -27,4 +27,52 @@ test('moveTo: the page kept', () => {
   assert.equal(moveTo('http://q2deck.local:8030/?k=K', ''), 'http://q2deck.local:8030/?k=K');
   assert.equal(moveTo('http://q2deck.local:8030/?k=K', '#'), 'http://q2deck.local:8030/?k=K');
   assert.equal(moveTo(null, '#/x'), null);
+});
+
+test('deviceOf: phones and browsers', () => {
+  const ua = {
+    iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1',
+    ipadDesktop: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15',
+    chromeIOS: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/142.0.0.0 Mobile/15E148 Safari/604.1',
+    pixel: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36',
+    samsung: 'Mozilla/5.0 (Linux; Android 15; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36',
+    firefoxAndroid: 'Mozilla/5.0 (Android 15; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0',
+    mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15',
+    chromeWin: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+    edge: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0',
+    firefoxMac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15.1; rv:145.0) Gecko/20100101 Firefox/145.0',
+  };
+  assert.equal(deviceOf(ua.iphone, 5), 'iphone');
+  assert.equal(deviceOf(ua.ipadDesktop, 5), 'iphone'); // iPadOS says Mac, but has touch
+  assert.equal(deviceOf(ua.chromeIOS, 5), 'ios-other');
+  assert.equal(deviceOf(ua.pixel, 5), 'android-chrome');
+  assert.equal(deviceOf(ua.samsung, 5), 'android-samsung');
+  assert.equal(deviceOf(ua.firefoxAndroid, 5), 'android-firefox');
+  assert.equal(deviceOf(ua.mac, 0), 'mac-safari');
+  assert.equal(deviceOf(ua.chromeWin, 0), 'desktop-chromium');
+  assert.equal(deviceOf(ua.edge, 0), 'desktop-chromium');
+  assert.equal(deviceOf(ua.firefoxMac, 0), 'desktop-firefox');
+  assert.equal(deviceOf('', 0), 'other');
+  assert.ok(isPhone('iphone') && isPhone('ios-other') && isPhone('android-samsung'));
+  assert.ok(!isPhone('mac-safari') && !isPhone('desktop-chromium') && !isPhone('other'));
+});
+
+test('addSteps: each phone its steps, the last one the Add', () => {
+  for (const d of ['iphone', 'ios-other', 'android-chrome', 'android-samsung', 'android-firefox', 'android-other']) {
+    const steps = addSteps(d);
+    assert.equal(steps.length, 3, d);
+    assert.match(steps.at(-1).text, /\*\*Add\*\*/, d);
+    assert.ok(steps.every((s) => s.icon && s.text), d);
+  }
+  assert.match(addSteps('iphone')[0].text, /⋯/); // iOS 26's Compact tabs hide Share behind ⋯
+  assert.match(addSteps('iphone')[1].text, /Add to Home Screen/);
+  assert.match(addSteps('android-chrome')[0].text, /⋮/);
+  assert.match(addSteps('mac-safari')[0].text, /Add to Dock/);
+  assert.deepEqual(addSteps('other'), []);
+});
+
+test('runs: **bold** words', () => {
+  assert.deepEqual(runs('Tap **⋮** at the top right'), [['Tap ', false], ['⋮', true], [' at the top right', false]]);
+  assert.deepEqual(runs('**Add**'), [['Add', true]]);
+  assert.deepEqual(runs('plain'), [['plain', false]]);
 });

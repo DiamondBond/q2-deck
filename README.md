@@ -27,7 +27,9 @@ The Q2 stays awake for two minutes after the phone last played, paused or turned
 
 ### On your Home Screen
 
-The QR code holds the Q2's address on this Wi-Fi, which the next network changes. So Deck also answers at **q2deck.local:8030**, on whatever Wi-Fi the Q2 joins, and the page opened from the code moves there by itself when the phone reaches it. Add it to the Home Screen from there (on an iPhone: Share → Add to Home Screen; on Android: ⋮ → Add to Home screen) and the icon opens Deck, signed in, on any Wi-Fi the phone shares with the Q2: home, work, or the phone's own hotspot. **Settings → Home Screen** says where the address in use works.
+The QR code holds the Q2's address on this Wi-Fi, which the next network changes. So Deck also answers at **q2deck.local:8030**, on whatever Wi-Fi the Q2 joins, and the page opened from the code moves there by itself when the phone reaches it. An icon added from there opens Deck, signed in, on any Wi-Fi the phone shares with the Q2: home, work, or the phone's own hotspot.
+
+**Settings → Home Screen → Add to Home Screen** does it. It goes to q2deck.local first if the page isn't there yet, then shows the browser's own Install where there is one (Chrome and Edge, on a secure address such as Tailscale's HTTPS), or else the steps for that phone and browser: Safari on an iPhone or iPad (⋯, Share, Add to Home Screen, Add, as iOS 26 has it), Chrome, Samsung Internet and Firefox on Android, and other browsers on iOS. On a computer it shows a code to scan with the phone, which opens Deck there, signed in, and the computer's own steps. The group also says where the address in use works.
 
 Turn on **Start with Wi-Fi** (on the Q2's Deck page, or in Settings) and Q2 Pod starts Deck whenever the Q2 joins Wi-Fi, so the icon finds it with no visit to Library → Apps. Deck then stays on while Wi-Fi is, rather than stopping when unused; with **Smart Wi-Fi** on (System settings → Power), Wi-Fi itself still goes off after 5 minutes with nothing using it, and Deck with it.
 

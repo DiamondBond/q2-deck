@@ -23,6 +23,7 @@ import (
 
 	"github.com/DiamondBond/q2-deck/internal/mdns"
 	"github.com/DiamondBond/q2-deck/internal/q2"
+	"github.com/DiamondBond/q2-deck/internal/qr"
 )
 
 // defaultHost is the .local name a new config.json takes: -host's, else q2deck, or q2deck-sim for
@@ -202,6 +203,52 @@ func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
 	}
 	h := w.homeState()
 	reply(rw, http.StatusOK, map[string]any{"ok": true, "startWithWifi": h.StartWithWiFi, "followsWifi": h.FollowsWiFi})
+}
+
+// homeQR is a QR code, in SVG, of the address that signs a phone in, for Settings on a computer:
+// at the .local name while it is answered, else at the Q2's Wi-Fi address; with ?here=http or https,
+// at the address the page itself is at (a tailnet's, which the phone reaches the same way).
+func (w *web) homeQR(rw http.ResponseWriter, r *http.Request) {
+	w.a.mu.Lock()
+	key, addr := w.a.set.Key, w.a.addr
+	w.a.mu.Unlock()
+	var base string
+	switch here := r.URL.Query().Get("here"); {
+	case here == "http" || here == "https":
+		base = here + "://" + r.Host
+	case w.a.localAddr() != "":
+		base = "http://" + w.a.localAddr()
+	case addr != "":
+		base = "http://" + addr
+	default:
+		refuse(rw, http.StatusNotFound, "The Q2 isn't on Wi-Fi")
+		return
+	}
+	c, err := qr.Encode([]byte(base + "/?k=" + key))
+	if err != nil {
+		refuse(rw, http.StatusInternalServerError, "The address is too long for a code")
+		return
+	}
+	rw.Header().Set("Content-Type", "image/svg+xml")
+	rw.Header().Set("Cache-Control", "no-store")
+	rw.Write(qrSVG(c))
+}
+
+// qrSVG draws c black on white with its four-module quiet zone, a 1×1 square a dark module.
+func qrSVG(c *qr.Code) []byte {
+	n := c.Size + 8
+	var b bytes.Buffer
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" shape-rendering="crispEdges">`+
+		`<rect width="%d" height="%d" fill="#fff"/><path fill="#000" d="`, n, n, n, n)
+	for y, row := range c.Modules {
+		for x, dark := range row {
+			if dark {
+				fmt.Fprintf(&b, "M%d %dh1v1h-1z", x+4, y+4)
+			}
+		}
+	}
+	b.WriteString(`"/></svg>`)
+	return b.Bytes()
 }
 
 // manifest is web/manifest.webmanifest, its start_url carrying the key for a signed-in page, so
