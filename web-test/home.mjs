@@ -213,7 +213,7 @@ const note = (page) => page.textContent('#useTailscaleNote');
 const tsSettings = `${CARD}/.tailscale/settings`;
 
 // The card has the Tailscale app, signed in and connected (its search domain in the simulator's
-// resolv.conf), not sharing apps' pages: Use Tailscale turns that on itself.
+// resolv.conf), not sharing apps' pages: Use Tailscale asks, then turns that on itself.
 writeFileSync('/tmp/deckdev/resolv.conf', 'nameserver 127.0.0.1 # q2-tailscale\nsearch tail1234.ts.net # q2-tailscale\n');
 mkdirSync(`${CARD}/.tailscale`, { recursive: true });
 writeFileSync(`${CARD}/.tailscale/q2app`, 'name=Tailscale\nwifi=1\nrow=network\n');
@@ -298,7 +298,7 @@ async function flaky() {
 
 {
   const { ctx, page } = await context(noTailnet, { userAgent: UA.iphone });
-  await step('Use Tailscale: one switch; it turns the Tailscale app’s sharing on and says what’s left', async () => {
+  await step('Use Tailscale: one switch; it asks, turns the Tailscale app’s sharing on and says what’s left', async () => {
     await page.goto(`http://${LOCAL}/?k=${KEY}#/settings`);
     await page.waitForSelector('#useTailscale', { timeout: 6000 });
     if (await page.isChecked('#useTailscale')) {
@@ -307,6 +307,13 @@ async function flaky() {
     }
     assert.match(await note(page), /from anywhere your phone has Tailscale on/);
     await page.click('label[for=useTailscale]');
+    assert.match(await page.textContent('.share-dlg'), /every card app’s page/);
+    await page.click('.share-dlg .btn:not(.primary)'); // Cancel: nothing changes
+    await page.waitForFunction(() => !document.querySelector('.share-dlg') && document.getElementById('useTailscale')?.checked === false && !document.getElementById('useTailscale').disabled);
+    assert.equal(config().prefer, undefined);
+    assert.equal(readFileSync(tsSettings, 'utf8'), 'hostname=q2-pod\nports=\napps=off\n');
+    await page.click('label[for=useTailscale]');
+    await page.click('.share-dlg .btn.primary');
     await page.waitForFunction(() => document.getElementById('useTailscale')?.checked && !document.getElementById('useTailscale').disabled, null, { timeout: 8000 });
     assert.equal(config().prefer, 'tailnet');
     assert.equal(readFileSync(tsSettings, 'utf8'), 'hostname=q2-pod\nports=\napps=on\nhttps=on\n');

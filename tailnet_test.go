@@ -174,7 +174,11 @@ func TestUseTailscaleTurnsSharingOn(t *testing.T) {
 	if got := homeOf(t, do(h, "GET", "/api/home", "", c, false).Body.String()); got.Tailscale != "installed" || len(got.TailnetTry) != 0 {
 		t.Fatalf("before: %+v", got)
 	}
-	rw := do(h, "POST", "/api/home", `{"prefer":"tailnet"}`, c, true)
+	do(h, "POST", "/api/home", `{"prefer":"tailnet"}`, c, true) // not agreed to: the app's settings stay
+	if readTailscaleApp(a.opts.card).sharing {
+		t.Fatal("sharing turned on without share")
+	}
+	rw := do(h, "POST", "/api/home", `{"prefer":"tailnet","share":true}`, c, true)
 	got := homeOf(t, rw.Body.String())
 	if rw.Code != 200 || got.Tailscale != "restart" || got.Prefer != "tailnet" ||
 		!got.TailscaleOnline || strings.Join(got.TailnetTry, " ") != "https://den.tail1234.ts.net:8030 http://den:8030 http://den-1:8030 http://den-2:8030 http://100.101.102.103:8030 http://den.tail1234.ts.net:8030" {

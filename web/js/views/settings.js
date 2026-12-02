@@ -31,7 +31,7 @@ const WORKS = {
 const hostOf = (origin) => origin?.replace(/^https?:\/\//, '');
 
 // What Use Tailscale needs, or does, said plainly: on is one switch; Deck turns the Tailscale app's
-// sharing on itself, and the note says what is left (a restart of Tailscale, Tailscale on this phone).
+// sharing on itself, having asked, and the note says what is left (a restart of Tailscale, Tailscale on this phone).
 function tailscaleNote(home, reached) {
   const where = place();
   if (home.prefer !== 'tailnet') return 'Open Deck from anywhere your phone has Tailscale on.';
@@ -42,9 +42,31 @@ function tailscaleNote(home, reached) {
   return 'This phone can’t reach the Q2 through Tailscale: turn Tailscale on here, signed in to the same account as the Q2.';
 }
 
-async function useTailscale(on, redraw) {
+// Asks before the Tailscale app's sharing is turned on: it isn't only Deck's.
+function askShare() {
+  return new Promise((resolve) => {
+    const dlg = h('dialog.dlg.add-dlg.share-dlg', { 'aria-labelledby': 'shareTitle' },
+      h('h2', { id: 'shareTitle' }, 'Turn On Q2 Apps on Tailscale?'),
+      h('p.add-lead', null, 'Deck needs it to open through Tailscale. It shares every card app’s page with your Tailscale devices, such as File Browser’s, not only Deck’s. Each app still asks for its own PIN or key.'),
+      h('p.add-lead', null, 'It also turns on Use HTTPS, which puts the Q2’s Tailscale name in a public list of certificates.'),
+      h('p.add-note', null, 'Turning Use Tailscale off leaves these on: turn them off in Tailscale on the Q2.'),
+      h('form.dlg-buttons', { method: 'dialog' },
+        h('button.btn', { value: '' }, 'Cancel'),
+        h('button.btn.primary', { value: 'on' }, 'Turn On')));
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(dlg.returnValue === 'on'); });
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
+async function useTailscale(on, home, redraw) {
+  const share = on && home.tailscale === 'installed';
+  if (share && !(await askShare())) {
+    redraw();
+    return;
+  }
   try {
-    await setPrefer(on ? 'tailnet' : 'wifi');
+    await setPrefer(on ? 'tailnet' : 'wifi', share);
     if (on && place() !== 'tailnet' && (await tailnetReachable({ again: true })) && !standalone()) {
       goTo('tailnet', '#/settings'); // there, to add it to the Home Screen
       return;
@@ -70,7 +92,7 @@ function homeGroup(home, reachable, reached, redraw) {
   if (home && (home.tailscale !== 'none' || home.prefer === 'tailnet')) {
     const sw = h('input.switch', { type: 'checkbox', role: 'switch', id: 'useTailscale', 'aria-describedby': 'useTailscaleNote' });
     sw.checked = home.prefer === 'tailnet';
-    sw.addEventListener('change', () => { sw.disabled = true; useTailscale(sw.checked, redraw); });
+    sw.addEventListener('change', () => { sw.disabled = true; useTailscale(sw.checked, home, redraw); });
     rows.push(h('label.group-row.switch-row', { for: 'useTailscale' },
       h('span.grow', null, h('span.group-label', null, 'Use Tailscale'),
         h('span.group-note', { id: 'useTailscaleNote' }, tailscaleNote(home, reached))), sw));

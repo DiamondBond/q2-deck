@@ -227,14 +227,15 @@ func (w *web) home(rw http.ResponseWriter, r *http.Request) {
 }
 
 // setHome takes any of {"startWithWifi": bool}, {"tailnet": origin}, a Tailscale address a page has
-// reached Deck at, {"prefer": "wifi" | "tailnet"}: Tailscale turns on the Tailscale app's sharing
-// where it is off, and takes over the Q2's code once a page has reached Deck there; and
+// reached Deck at, {"prefer": "wifi" | "tailnet"}: Tailscale, with {"share": true}, turns on the Tailscale app's
+// sharing where it is off, and takes over the Q2's code once a page has reached Deck there; and
 // {"hotspotButton": bool}, the phone's hotspot shortcut made. It answers the state.
 func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
 	var body struct {
 		StartWithWiFi *bool   `json:"startWithWifi"`
 		Tailnet       *string `json:"tailnet"`
 		Prefer        *string `json:"prefer"`
+		Share         bool    `json:"share"` // the person said yes to sharing every card app's page
 		Hotspot       *bool   `json:"hotspotButton"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 2048)).Decode(&body)
@@ -251,7 +252,7 @@ func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Prefer != nil {
-		if t := readTailscaleApp(w.a.opts.card); *body.Prefer == "tailnet" && t.installed && !t.sharing {
+		if t := readTailscaleApp(w.a.opts.card); *body.Prefer == "tailnet" && body.Share && t.installed && !t.sharing {
 			if err := shareOnTailnet(w.a.opts.card); err != nil {
 				refuse(rw, http.StatusInternalServerError, "Tailscale's settings couldn't be written")
 				return

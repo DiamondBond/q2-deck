@@ -78,8 +78,8 @@ export const setHotspotButton = (on) => setHome({ hotspotButton: on });
 
 export const setStartWithWifi = (on) => setHome({ startWithWifi: on });
 
-// 'wifi' or 'tailnet'; Tailscale with the address this phone reached Deck at, which Deck keeps.
-export const setPrefer = (prefer, tailnet) => setHome(tailnet ? { prefer, tailnet } : { prefer });
+// 'wifi' or 'tailnet'; share, asked for first: the Tailscale app's sharing turned on too.
+export const setPrefer = (prefer, share) => setHome(share ? { prefer, share } : { prefer });
 
 let reach = null;
 let tailReach = null;
