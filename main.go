@@ -58,6 +58,8 @@ type settings struct {
 	// opens there: "tailnet", or "" for the Wi-Fi's.
 	Tailnet string `json:"tailnet,omitempty"`
 	Prefer  string `json:"prefer,omitempty"`
+	// The iPhone's Deck Hotspot shortcut is made (hotspot.js): every address's card offers it.
+	Hotspot bool `json:"hotspot_button,omitempty"`
 }
 
 // options are where things are: the card and /tmp on the Q2, folders of one's own on a computer.

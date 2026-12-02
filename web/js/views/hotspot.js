@@ -1,12 +1,14 @@
 // Away from Wi-Fi: the phone's hotspot, which the Q2 joins once it's on. A web page can't turn a
 // hotspot on, but on an iPhone a shortcut can (Shortcuts' Set Personal Hotspot) and a page can run a
-// shortcut by its name: so one made once, Deck Hotspot, is a button here, on the card that says the
-// Q2 can't be found and in Settings, whose guide makes it. Other phones get the words.
+// shortcut by its name: so one made once, Deck Hotspot, is a button here, on the card that comes up
+// by itself when the Q2 can't be reached here or through Tailscale, and in Settings. The card's own
+// button makes it the first time; the Q2 keeps that it's made, for every address's page. Other phones
+// get the words.
 
 import { h, icon } from '../dom.js';
 import { toast } from '../ui/toast.js';
 import { player, hurry } from '../player.js';
-import { homeState, tailnetFromHere, goTo, tailnetOrLocal, standalone } from '../home.js';
+import { homeState, homeSnapshot, onHome, setHotspotButton, tailnetFromHere, goTo, tailnetOrLocal, standalone, place } from '../home.js';
 import { device } from './addhome.js';
 import { isPhone, runs, HOTSPOT_SHORTCUT, runShortcut, NEW_SHORTCUT, hotspotSteps, q2HotspotSteps } from '../home-core.js';
 
@@ -15,28 +17,52 @@ const LOOK_MS = 120000; // how long to look for the Q2 often once the hotspot is
 const CARD_AFTER_MS = 3000; // offline this long (the banner's 2.5 s and a little): the card
 
 export const hotspotButton = () => /^(iphone|ios-other)$/.test(device());
-export function hotspotReady() {
+function readyHere() {
   try { return localStorage.getItem(READY) === '1'; } catch { return false; }
+}
+// Made on this phone: said at this address, or by the Q2 (made at another of its addresses).
+export function hotspotReady() {
+  return readyHere() || !!homeSnapshot()?.hotspotButton;
 }
 function setReady(on) {
   try {
     if (on) localStorage.setItem(READY, '1');
     else localStorage.removeItem(READY);
-  } catch { /* the guide asks again next time */ }
+  } catch { /* the Q2 has it */ }
+  setHotspotButton(on).catch(() => { /* the Q2 out of reach: told when it's back (syncReady) */ });
+}
+// Deck answered: what it keeps and what this address knows, made one.
+function syncReady(home) {
+  if (!hotspotButton() || !home) return;
+  if (home.hotspotButton && !readyHere()) {
+    try { localStorage.setItem(READY, '1'); } catch { /* asked of the Q2 each time */ }
+  } else if (readyHere() && !home.hotspotButton) {
+    setHotspotButton(true).catch(() => {});
+  }
 }
 
 let waitingSince = 0;
 let viaTailnet = null; // with the Q2 out of reach here: its tailnet address, which answers
 let tailnetLook = 0;
-let home = null; // /api/home as last had, for whether Deck prefers Tailscale
+let looked = false; // the tailnet's addresses looked at once in this spell
+let everLive = false; // the page has reached the Q2 since it opened
+let home = null; // /api/home as last had (or kept on the phone): Use Tailscale, the tailnet's addresses
 
-// Away, with Use Tailscale on: the tailnet's addresses looked at every 4 s while the Q2 can't be
-// reached here; one that answers, the page goes there (a tab), or the card offers it (an icon, which
-// would open it outside itself).
+// The tunnel: with the Tailscale app on the Q2 sharing Deck, its tailnet addresses, looked at every
+// 4 s while the Q2 can't be reached here. One that answers, the page goes there (a tab, with Use
+// Tailscale on), or the card offers it (an icon, which would open it outside itself). None: no tunnel,
+// and the card's button is the hotspot.
+const tunnelKnown = () => place() === 'tailnet' || !!home?.tailnetTry?.length;
 async function lookThroughTailnet() {
   const origin = await tailnetFromHere();
-  if (!origin || player.connection !== 'offline') return;
-  if (!standalone()) {
+  const first = !looked;
+  looked = true;
+  if (player.connection !== 'offline') return;
+  if (!origin) {
+    if (first) drawCard();
+    return;
+  }
+  if (!standalone() && home?.prefer === 'tailnet') {
     goTo('tailnet', location.hash);
     return;
   }
@@ -67,20 +93,20 @@ function drawCard() {
   if (!card) return;
   const ios = hotspotButton();
   const ready = ios && hotspotReady();
-  const tailscale = home?.prefer === 'tailnet';
   const waited = waitingSince ? Date.now() - waitingSince : 0;
+  const lookingNow = !looked && place() !== 'tailnet' && tunnelKnown();
   let text;
   if (viaTailnet) text = 'Found it through Tailscale.';
   else if (waitingSince && waited < 60000) text = 'Waiting for the Q2 to join your hotspot…';
   else if (waitingSince) text = 'Still looking. Is the Q2’s Wi-Fi on, and has it joined this hotspot before?';
-  else if (tailscale) text = 'Away from home? Turn on Tailscale on this phone, and Deck finds the Q2 through it. With the Q2 here and no Wi-Fi, turn on your hotspot.';
-  else if (ready) text = 'Away from your Wi-Fi? Turn on your hotspot and the Q2 joins it in a few seconds.';
-  else if (ios) text = 'Away from your Wi-Fi? Set up the hotspot button once, and it’s one tap from here on.';
-  else text = 'Away from your Wi-Fi? Turn on your phone’s hotspot: the Q2 joins it in a few seconds.';
+  else if (lookingNow) text = 'Looking for it through Tailscale…';
+  else if (tunnelKnown()) text = 'No Tailscale tunnel to it right now. If the Q2’s with you, turn on your hotspot.';
+  else text = 'If the Q2’s with you, turn on your hotspot: it joins in a few seconds.';
+  if (!viaTailnet && !waitingSince && ios && !ready) text += ' Set the button up once, and it’s one tap from then on.';
   const buttons = [];
   if (viaTailnet) buttons.push(h('a.btn.primary.small', { href: tailnetOrLocal('tailnet') }, 'Open Through Tailscale'));
-  else if (ready) buttons.push(h(tailscale ? 'a.btn.small' : 'a.btn.primary.small', { href: runShortcut(HOTSPOT_SHORTCUT), onclick: hotspotPressed }, icon('hotspot'), waitingSince ? 'Again' : 'Turn On Hotspot'));
-  else if (ios) buttons.push(h(tailscale ? 'button.btn.small' : 'button.btn.primary.small', { type: 'button', onclick: () => openHotspotGuide() }, 'Set Up Hotspot'));
+  else if (ready) buttons.push(h('a.btn.primary.small', { href: runShortcut(HOTSPOT_SHORTCUT), onclick: hotspotPressed }, icon('hotspot'), waitingSince ? 'Again' : 'Turn On Hotspot'));
+  else if (ios) buttons.push(h('button.btn.primary.small', { type: 'button', onclick: () => openHotspotGuide() }, icon('hotspot'), 'Set Up Hotspot'));
   else buttons.push(h('button.btn.small', { type: 'button', onclick: () => { waitingSince = Date.now(); hurry(LOOK_MS); drawCard(); } }, 'Hotspot’s On'));
   card.replaceChildren(
     h('div.lost-text', null, h('b', null, 'Can’t find your Q2'), h('span', null, text)),
@@ -102,32 +128,41 @@ function onConnection() {
     if (card) show(false);
     clearInterval(tailnetLook);
     tailnetLook = 0;
+    looked = false;
     if (player.connection === 'live') {
+      everLive = true;
       shownFor = 0;
       dismissed = false;
       waitingSince = 0;
       viaTailnet = null;
-      homeState().then((s) => { home = s; }).catch(() => {});
+      homeState({ fresh: true }).catch(() => {}); // onHome: home, and the hotspot button made one
     }
     return;
   }
   if (!shownFor) shownFor = Date.now();
-  if (!tailnetLook && home?.prefer === 'tailnet') {
+  if (!tailnetLook && tunnelKnown() && place() !== 'tailnet') {
     lookThroughTailnet();
     tailnetLook = setInterval(lookThroughTailnet, 4000);
   }
   if (dismissed) return;
+  // Opened with the Q2 out of reach (an icon, the kept page): at once. Lost while open: after a
+  // moment, so a blip doesn't bring it up.
   cardTimer = setTimeout(() => {
     if (player.connection !== 'offline' || dismissed) return;
     card ??= document.body.appendChild(h('div.lost', { role: 'status', 'aria-live': 'polite' }));
     show(true);
     drawCard();
-  }, CARD_AFTER_MS);
+  }, everLive ? CARD_AFTER_MS : 0);
 }
 
 // On a phone: the card, while the Q2 can't be reached.
 export function initLost() {
   if (!isPhone(device())) return;
+  home = homeSnapshot();
+  onHome((s) => {
+    home = s;
+    syncReady(s);
+  });
   player.subscribe(onConnection);
   setInterval(() => { if (card && !card.hidden && waitingSince) drawCard(); }, 5000);
 }

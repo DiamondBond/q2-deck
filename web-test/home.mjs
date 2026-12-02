@@ -39,7 +39,9 @@ function proxy(refuse = []) {
 
 // From Wi-Fi, as a Q2 starts: Use Tailscale off.
 await fetch(new URL('/api/home', BASE), { method: 'POST', headers: { Cookie: `q2deck=${KEY}`, 'X-Q2': '1', 'Content-Type': 'application/json' },
-  body: JSON.stringify({ prefer: 'wifi' }) });
+  body: JSON.stringify({ prefer: 'wifi', hotspotButton: false }) });
+const setHome = (body) => fetch(new URL('/api/home', BASE), { method: 'POST', headers: { Cookie: `q2deck=${KEY}`, 'X-Q2': '1', 'Content-Type': 'application/json' },
+  body: JSON.stringify(body) }).then((r) => r.json());
 
 const through = await proxy();
 const refusing = await proxy([LOCAL]);
@@ -69,7 +71,7 @@ async function context(via, { userAgent, desktop = false } = {}) {
     ...(desktop ? { viewport: { width: 1280, height: 860 } } : { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }) });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`page: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error' && !/404|401|ERR_EMPTY_RESPONSE|ERR_CONNECTION_CLOSED|ERR_CONNECTION_RESET|ERR_SOCKET_NOT_CONNECTED|ERR_INCOMPLETE_CHUNKED_ENCODING|ERR_FAILED|Failed to launch 'shortcuts:/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/404|401|ERR_EMPTY_RESPONSE|ERR_CONNECTION_CLOSED|ERR_CONNECTION_RESET|ERR_SOCKET_NOT_CONNECTED|ERR_INCOMPLETE_CHUNKED_ENCODING|ERR_FAILED|ERR_INTERNET_DISCONNECTED|Failed to launch 'shortcuts:/.test(m.text())) errors.push(`console: ${m.text()}`); });
   return { ctx, page };
 }
 
@@ -265,7 +267,7 @@ async function flaky() {
     await page.waitForSelector('.vgrid .tile', { timeout: 6000 });
     via.lose();
     await page.waitForSelector('.lost:not([hidden])', { timeout: 15000 });
-    assert.match(await page.textContent('.lost'), /Can’t find your Q2.*Turn on your hotspot/);
+    assert.match(await page.textContent('.lost'), /Can’t find your Q2.*If the Q2’s with you, turn on your hotspot/); // no Tailscale here: no tunnel to look for
     assert.equal(await page.getAttribute('.lost a.btn.primary', 'href'), RUN);
     await page.click('.lost .btn.primary');
     await page.waitForFunction(() => /Waiting for the Q2 to join your hotspot/.test(document.querySelector('.lost').textContent));
@@ -279,6 +281,19 @@ async function flaky() {
   await ctx.close();
   via.server.close();
   rmSync('/tmp/deckdev/config.ini', { force: true });
+}
+
+// Made once, the Q2 keeps it: a page at another of its addresses (a new icon's) has the button too.
+{
+  const { ctx, page } = await context(refusing, { userAgent: UA.iphone });
+  await step('the hotspot button, set up once, is ready at every address', async () => {
+    assert.equal(config().hotspot_button, true);
+    await page.goto(`http://${WIFI}/?k=${KEY}#/settings`);
+    await page.waitForSelector('.hotspot-btn', { timeout: 6000 });
+    await page.waitForFunction(() => /Ready/.test(document.querySelector('.hotspot-btn')?.textContent), null, { timeout: 4000 });
+    assert.equal(await page.evaluate(() => localStorage.getItem('deck-hotspot')), '1'); // and kept here
+  });
+  await ctx.close();
 }
 
 {
@@ -311,6 +326,7 @@ async function flaky() {
     await page.goto(`http://${TAILNET}/#/settings`);
     await page.waitForSelector('#useTailscaleNote');
     assert.match(await note(page), /^On: Deck opens wherever this phone has Tailscale on/);
+    assert.match(await groupText(page), /plain address opens only while the Q2 can be reached.*HTTPS Certificates/s);
     const state = readFileSync(STATE, 'utf8');
     assert.match(state, new RegExp(`^addr=${TAILNET.replace(/\./g, '\\.')}$`, 'm'));
     assert.match(state, /^note=Use a phone with Tailscale on$/m);
@@ -406,6 +422,64 @@ async function flaky() {
   });
   await ctx.close();
   via.server.close();
+}
+// No tunnel: the Q2 lost at q2deck.local, and not through Tailscale either (off on the phone, or the
+// Q2 with no Wi-Fi): the card says so, and its button is the hotspot.
+{
+  const via = await proxy([TAILNET, ...SHORT, `q2-pod.tail1234.ts.net:${BASE.port || 80}`]);
+  const cut = new Set();
+  const sockets = new Map();
+  via.server.prependListener('request', (req) => {
+    const host = new URL(req.url).host;
+    sockets.set(req.socket, host);
+    if (cut.has(host)) req.socket.destroy();
+  });
+  await setHome({ prefer: 'tailnet' });
+  const { ctx, page } = await context(via, { userAgent: UA.iphone });
+  await page.addInitScript((local) => { if (location.host === local) sessionStorage.setItem('deck-moved', '1'); }, LOCAL);
+  await page.route('shortcuts:**', (r) => r.abort()).catch(() => {});
+  await step('no tunnel: the card looks through Tailscale, says there’s none, and offers the hotspot', async () => {
+    await page.goto(`http://${LOCAL}/?k=${KEY}#/albums`);
+    await page.waitForSelector('.vgrid .tile', { timeout: 6000 });
+    assert.equal(new URL(page.url()).host, LOCAL);
+    cut.add(LOCAL);
+    for (const [sock, host] of sockets) if (host === LOCAL) sock.destroy();
+    await page.waitForSelector('.lost:not([hidden])', { timeout: 15000 });
+    await page.waitForFunction(() => /No Tailscale tunnel to it right now\. If the Q2’s with you, turn on your hotspot/.test(document.querySelector('.lost').textContent), null, { timeout: 8000 });
+    assert.equal(await page.getAttribute('.lost a.btn.primary', 'href'), 'shortcuts://run-shortcut?name=Deck%20Hotspot');
+    await page.click('.lost .btn.primary');
+    await page.waitForFunction(() => /Waiting for the Q2 to join your hotspot/.test(document.querySelector('.lost').textContent));
+    cut.delete(LOCAL);
+    await page.waitForFunction(() => document.querySelector('.lost').hidden, null, { timeout: 8000 });
+  });
+  await ctx.close();
+  via.server.close();
+  await setHome({ prefer: 'wifi' });
+}
+
+// An icon opened with no way to the Q2 at all: on a secure address (localhost here, a tailnet's HTTPS
+// name on a phone) the kept page opens, and the card is up at once, with the hotspot.
+{
+  const { ctx, page } = await context(through, { userAgent: UA.iphone });
+  await step('opened with no connection: the kept page, and the hotspot card at once', async () => {
+    await page.goto(`${BASE.origin}/?k=${KEY}#/albums`);
+    await page.waitForSelector('.vgrid .tile', { timeout: 6000 });
+    await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 6000 }).catch(() => page.reload());
+    await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 6000 });
+    await page.reload(); // every file kept
+    await page.waitForSelector('.vgrid .tile', { timeout: 6000 });
+    await ctx.setOffline(true);
+    const t0 = Date.now();
+    await page.reload();
+    await page.waitForSelector('.lost:not([hidden])', { timeout: 12000 });
+    const up = Date.now() - t0;
+    assert.ok(up < 9000, `card after ${up} ms`); // the kept page after 4 s, the card as it finds no Q2
+    await page.waitForFunction(() => /No Tailscale tunnel to it right now/.test(document.querySelector('.lost').textContent), null, { timeout: 6000 });
+    assert.equal(await page.getAttribute('.lost a.btn.primary', 'href'), 'shortcuts://run-shortcut?name=Deck%20Hotspot');
+    await ctx.setOffline(false);
+    await page.waitForFunction(() => document.querySelector('.lost').hidden, null, { timeout: 10000 });
+  });
+  await ctx.close();
 }
 rmSync(`${CARD}/.tailscale`, { recursive: true, force: true });
 rmSync('/tmp/deckdev/resolv.conf', { force: true });

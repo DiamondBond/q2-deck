@@ -42,19 +42,39 @@ export const standalone = () => matchMedia('(display-mode: standalone)').matches
 export const place = () => placeOf(location.hostname);
 
 let state = null;
+const SNAPSHOT = 'deck-home';
 
-// /api/home: { local, url, boot, startWithWifi, followsWifi }, kept for Settings.
+// What the page needs of /api/home with the Q2 out of reach (an icon on a secure address opens the
+// kept page then): kept on the phone as Deck answers it. No key: none of its sign-in addresses.
+function keep(home) {
+  state = home;
+  const { prefer, tailnetTry, id, boot, hotspotButton } = home || {};
+  try { localStorage.setItem(SNAPSHOT, JSON.stringify({ prefer, tailnetTry, id, boot, hotspotButton })); } catch { /* the page works without */ }
+  for (const f of homeWatch) f(home);
+  return home;
+}
+const homeWatch = new Set();
+export const onHome = (f) => homeWatch.add(f);
+
+// /api/home: { local, url, boot, startWithWifi, followsWifi, … }, kept for Settings.
 export async function homeState({ fresh = false } = {}) {
-  if (!state || fresh) state = await getJSON('/api/home');
+  if (!state || fresh) keep(await getJSON('/api/home'));
   return state;
+}
+
+// /api/home as Deck last answered it, here or on an earlier visit; null for never.
+export function homeSnapshot() {
+  if (state) return state;
+  try { return JSON.parse(localStorage.getItem(SNAPSHOT)) || null; } catch { return null; }
 }
 
 // A change to /api/home: the state it answers is kept.
 async function setHome(body) {
-  const answer = await postJSON('/api/home', body);
-  state = answer;
-  return answer;
+  return keep(await postJSON('/api/home', body));
 }
+
+// The phone's hotspot shortcut made (or not): kept on the Q2, for a page at any of its addresses.
+export const setHotspotButton = (on) => setHome({ hotspotButton: on });
 
 export const setStartWithWifi = (on) => setHome({ startWithWifi: on });
 
@@ -102,6 +122,14 @@ export async function tailnetFromHere() {
   return origin;
 }
 
+// At a plain-HTTP tailnet address: the tailnet's HTTPS one, where this phone reaches Deck there (an
+// icon added at it opens with the Q2 out of reach, and says so), else null.
+export async function secureTailnet() {
+  if (place() !== 'tailnet' || location.protocol === 'https:') return null;
+  if (!(await tailnetReachable())) return null;
+  return reached?.startsWith('https:') && reached !== location.origin ? reached : null;
+}
+
 // At a tailnet address: Deck keeps it as reached, for the Q2's code and the other devices.
 export async function learnTailnet() {
   if (place() !== 'tailnet') return;
@@ -135,6 +163,10 @@ export async function moveHome() {
   let home;
   try { home = await homeState(); } catch { return false; }
   const where = place();
+  if (where === 'tailnet' && home.prefer === 'tailnet' && await secureTailnet()) {
+    goTo('tailnet', location.hash); // from the plain address to the secure one
+    return true;
+  }
   const tailnetOk = home.prefer === 'tailnet' && where !== 'tailnet' && await tailnetReachable();
   const localOk = !tailnetOk && where === 'lan' && await localReachable();
   const target = moveTarget({ place: where, standalone: false, tried, prefer: home.prefer, tailnetOk, localOk });

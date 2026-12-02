@@ -81,6 +81,9 @@ function homeGroup(home, reachable, reached, redraw) {
     }
   }
 
+  if (where === 'tailnet' && location.protocol === 'http:') {
+    foot.push('An icon added at this plain address opens only while the Q2 can be reached, so it can’t bring up the hotspot card. Turn on HTTPS for your tailnet (Tailscale’s admin console → DNS → HTTPS Certificates): Deck moves to its secure address, and an icon added there opens anywhere.');
+  }
   if (where === 'lan' && home?.local && reachable) {
     if (installed) {
       rows.push(h('a.group-row.group-btn', { href: home.url }, icon('device'),

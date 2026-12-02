@@ -4,7 +4,7 @@
 
 import { h, icon } from '../dom.js';
 import { toast } from '../ui/toast.js';
-import { homeState, localReachable, tailnetReachable, goTo, place, canInstall, install } from '../home.js';
+import { homeState, localReachable, tailnetReachable, secureTailnet, goTo, place, canInstall, install } from '../home.js';
 import { deviceOf, isPhone, addSteps, runs } from '../home-core.js';
 
 export const device = () => deviceOf(navigator.userAgent, navigator.maxTouchPoints || 0);
@@ -18,8 +18,8 @@ export function addLabel(dev = device()) {
 export async function addToHomeScreen() {
   const home = await homeState().catch(() => null);
   const where = place();
-  if (home?.prefer === 'tailnet' && where !== 'tailnet' && await tailnetReachable()) {
-    goTo('tailnet', '#/settings?add=1'); // the sheet opens there
+  if (home?.prefer === 'tailnet' && (where !== 'tailnet' ? await tailnetReachable() : await secureTailnet())) {
+    goTo('tailnet', '#/settings?add=1'); // the sheet opens there: the secure address, where it answers
     return;
   }
   if (where === 'lan' && await localReachable()) {

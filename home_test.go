@@ -238,3 +238,29 @@ func TestHomeQR(t *testing.T) {
 		t.Fatal("a tailnet's address")
 	}
 }
+
+// The hotspot button, made once on the phone, is kept on the Q2 for a page at any address.
+func TestHotspotButton(t *testing.T) {
+	a, h := testApp(t, true)
+	c := signedIn(a)
+	if got := homeOf(t, do(h, "GET", "/api/home", "", c, false).Body.String()); got.HotspotButton {
+		t.Fatalf("off at first: %+v", got)
+	}
+	rw := do(h, "POST", "/api/home", `{"hotspotButton":true}`, c, true)
+	if got := homeOf(t, rw.Body.String()); rw.Code != 200 || !got.HotspotButton {
+		t.Fatalf("on: %d %s", rw.Code, rw.Body)
+	}
+	if s := loadSettings(a.opts.dir, "q2deck"); !s.Hotspot {
+		t.Fatalf("kept on the card: %+v", s)
+	}
+	if rw := do(h, "POST", "/api/home", `{"hotspotButton":"yes"}`, c, true); rw.Code != 400 {
+		t.Fatalf("not a bool: %d", rw.Code)
+	}
+	if rw := do(h, "POST", "/api/home", `{"hotspotButton":false}`, nil, true); rw.Code == 200 {
+		t.Fatalf("signed out: %d", rw.Code)
+	}
+	do(h, "POST", "/api/home", `{"hotspotButton":false}`, c, true)
+	if got := homeOf(t, do(h, "GET", "/api/home", "", c, false).Body.String()); got.HotspotButton {
+		t.Fatalf("off again: %+v", got)
+	}
+}

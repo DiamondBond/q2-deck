@@ -190,10 +190,18 @@ func TestUseTailscaleTurnsSharingOn(t *testing.T) {
 	if got := homeOf(t, do(h, "GET", "/api/home", "", c, false).Body.String()); got.Tailscale != "sharing" {
 		t.Fatalf("after a request through the tailnet: %+v", got)
 	}
-	// A page reached Deck at the IP (no certificate): kept.
+	// A page reached Deck at the IP (no certificate): kept, offered, and looked at after the HTTPS
+	// name, whose icon would open with the Q2 out of reach.
 	got = homeOf(t, do(h, "POST", "/api/home", `{"tailnet":"http://100.101.102.103:8030"}`, c, true).Body.String())
-	if got.Tailscale != "sharing" || !got.TailnetConfirmed || *got.Tailnet != "http://100.101.102.103:8030" || got.TailnetTry[0] != "http://100.101.102.103:8030" {
+	if got.Tailscale != "sharing" || !got.TailnetConfirmed || *got.Tailnet != "http://100.101.102.103:8030" ||
+		strings.Join(got.TailnetTry, " ") != "https://den.tail1234.ts.net:8030 http://100.101.102.103:8030 http://den:8030 http://den-1:8030 http://den-2:8030 http://den.tail1234.ts.net:8030" {
 		t.Fatalf("reached: %+v", got)
+	}
+	// Then at the HTTPS name: first, once.
+	got = homeOf(t, do(h, "POST", "/api/home", `{"tailnet":"https://den.tail1234.ts.net:8030"}`, c, true).Body.String())
+	if !got.TailnetConfirmed || *got.Tailnet != "https://den.tail1234.ts.net:8030" ||
+		strings.Join(got.TailnetTry, " ") != "https://den.tail1234.ts.net:8030 http://den:8030 http://den-1:8030 http://den-2:8030 http://100.101.102.103:8030 http://den.tail1234.ts.net:8030" {
+		t.Fatalf("reached over HTTPS: %+v", got)
 	}
 	// Wi-Fi again leaves the Tailscale app's sharing as it is: other apps may use it.
 	do(h, "POST", "/api/home", `{"prefer":"wifi"}`, c, true)

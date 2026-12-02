@@ -195,27 +195,37 @@ func (g *guesses) get(card string, port int) []string {
 // tailnet is the Tailscale address to offer: the one a page reached, else the likeliest guess; and
 // whether a page has reached it.
 func (a *app) tailnet() (origin string, confirmed bool) {
+	a.mu.Lock()
+	kept := a.set.Tailnet
+	a.mu.Unlock()
+	if kept != "" {
+		return kept, true
+	}
 	if try := a.tailnetTry(); len(try) > 0 {
-		a.mu.Lock()
-		confirmed = a.set.Tailnet == try[0]
-		a.mu.Unlock()
-		return try[0], confirmed
+		return try[0], false
 	}
 	return "", false
 }
 
-// tailnetTry is every address a page may look for Deck at on the tailnet: the one reached before
-// first, then the guesses.
+// tailnetTry is every address a page may look for Deck at on the tailnet, likeliest first: the HTTPS
+// name where the Tailscale app has Use HTTPS on and the one reached before isn't it, the one reached
+// before, then the other guesses.
 func (a *app) tailnetTry() []string {
 	a.mu.Lock()
 	kept := a.set.Tailnet
 	a.mu.Unlock()
+	guess := a.guess.get(a.opts.card, a.port)
 	var out []string
-	if kept != "" {
+	// The HTTPS name before a plain address kept: where it answers, an icon added there opens with
+	// the Q2 out of reach (the service worker's), and says so.
+	if len(guess) > 0 && strings.HasPrefix(guess[0], "https://") && !strings.HasPrefix(kept, "https://") {
+		out = append(out, guess[0])
+	}
+	if kept != "" && (len(out) == 0 || kept != out[0]) {
 		out = append(out, kept)
 	}
-	for _, g := range a.guess.get(a.opts.card, a.port) {
-		if g != kept {
+	for _, g := range guess {
+		if g != kept && (len(out) == 0 || g != out[0]) {
 			out = append(out, g)
 		}
 	}
