@@ -17,6 +17,7 @@ package mdns
 import (
 	"errors"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -377,38 +378,11 @@ func knownAnswer(m message, name string, ip net.IP) bool {
 func nextHost(host string) string {
 	base, n := host, 1
 	if i := strings.LastIndexByte(host, '-'); i > 0 {
-		if k := atoi(host[i+1:]); k >= 2 {
+		if k, err := strconv.Atoi(host[i+1:]); err == nil && k >= 2 {
 			base, n = host[:i], k
 		}
 	}
-	return base + "-" + itoa(n+1)
-}
-
-func atoi(s string) int {
-	if s == "" || len(s) > 4 {
-		return -1
-	}
-	n := 0
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return -1
-		}
-		n = n*10 + int(c-'0')
-	}
-	return n
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [8]byte
-	i := len(b)
-	for ; n > 0; n /= 10 {
-		i--
-		b[i] = byte('0' + n%10)
-	}
-	return string(b[i:])
+	return base + "-" + strconv.Itoa(n+1)
 }
 
 // ValidHost is whether s can be a .local host label: 1 to 63 of a-z, 0-9 and -, not starting or

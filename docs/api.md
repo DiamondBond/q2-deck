@@ -13,7 +13,7 @@ Errors are `{"error":"<sentence for a person>"}` with a 4xx/5xx status.
 
 ## Home Screen
 
-- `GET /api/hello`, no sign-in, any origin (`Access-Control-Allow-Origin: *`): `{"app": "deck", "boot": "<this run's>", "id": "<this Deck's>"}`. A page asks it at another address (the `.local` name, a tailnet's) before going there, so it goes only to this Deck: `id` is kept in `config.json` across runs and isn't secret. The page's `connect-src` allows `http://*:<port>` and `https://*:<port>` for this look.
+- `GET /api/hello`, no sign-in, any origin (`Access-Control-Allow-Origin: *`): `{"app": "deck", "boot": "<this run's>", "id": "<this Deck's>"}`. A page asks it at another address (the `.local` name, a tailnet's) before going there, so it doesn't go to another device that has the name: `id` is kept in `config.json` across runs and isn't secret, so it doesn't stop a device that copies it. The page's `connect-src` allows `http://*:<port>` and `https://*:<port>` for this look.
 - `GET /api/home`:
 
   ```json

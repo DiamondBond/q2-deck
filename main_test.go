@@ -625,3 +625,29 @@ func TestPersistKeepsConfigWhole(t *testing.T) {
 		t.Fatalf("config.json %v, want %+v: %q", err, a.set, b)
 	}
 }
+
+func TestSetWiFiAtOnce(t *testing.T) {
+	a, _ := testApp(t, false)
+	q2app := filepath.Join(a.opts.dir, "q2app")
+	for round := 0; round < 40; round++ {
+		os.WriteFile(q2app, []byte("name=Deck\n\nplayer=1\n"), 0o644)
+		var wg sync.WaitGroup
+		for i := 0; i < 40; i++ {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				if err := a.setWiFi(i%2 == 0); err != nil {
+					t.Error(err)
+				}
+			}(i)
+		}
+		wg.Wait()
+		want := "name=Deck\n\nplayer=1\n"
+		if a.set.WiFi {
+			want += "wifi=1\n"
+		}
+		if b, _ := os.ReadFile(q2app); string(b) != want {
+			t.Fatalf("q2app %q, want %q", b, want)
+		}
+	}
+}

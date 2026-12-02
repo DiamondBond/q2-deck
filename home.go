@@ -106,6 +106,11 @@ func (a *app) setWiFi(on bool) error {
 	if err := a.persist(); err != nil {
 		return err
 	}
+	a.save.Lock() // two switches at once: one write at a time, the last one's state
+	defer a.save.Unlock()
+	a.mu.Lock()
+	on = a.set.WiFi
+	a.mu.Unlock()
 	return setQ2appWiFi(a.opts.dir, on)
 }
 
