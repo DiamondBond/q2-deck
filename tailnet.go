@@ -66,13 +66,10 @@ func tailnetHost(host string) bool {
 	}
 	h := strings.ToLower(host)
 	if !strings.Contains(h, ".") {
-		return h != "localhost" && mdnsHost(h)
+		return h != "localhost" && mdns.ValidHost(h)
 	}
 	return strings.HasSuffix(h, ".ts.net") && len(h) > len(".ts.net")
 }
-
-// mdnsHost is whether s is one DNS label of a-z, 0-9 and -.
-func mdnsHost(s string) bool { return mdns.ValidHost(s) }
 
 // shortNames are the names Tailscale may have given the Q2 for hostname: its own, or with -1 or -2 when
 // another machine had it.
@@ -169,7 +166,7 @@ func tailnetGuess(card string, port int) []string {
 // resolv.conf while it is.
 func tailnetConnected() bool { return tailnetSuffix() != "" }
 
-// guesses keeps tailnetGuess for half a minute: the CSP asks for it with every request.
+// guesses keeps tailnetGuess for half a minute: every request of a page asks for it.
 type guesses struct {
 	mu   sync.Mutex
 	at   time.Time
@@ -242,9 +239,9 @@ func shareOnTailnet(card string) error {
 		return err
 	}
 	var out []string
-	for _, line := range strings.Split(string(b), "\n") {
+	for _, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
 		k, _, _ := strings.Cut(strings.TrimRight(line, "\r"), "=")
-		if k = strings.TrimSpace(k); k == "apps" || k == "https" || strings.TrimSpace(line) == "" {
+		if k = strings.TrimSpace(k); k == "apps" || k == "https" || len(b) == 0 {
 			continue
 		}
 		out = append(out, strings.TrimRight(line, "\r"))
@@ -305,9 +302,10 @@ func (a *app) keepTailnet(origin string) bool {
 	}
 	a.set.Tailnet = o
 	a.shared = time.Time{} // reached: the Tailscale app shares Deck
-	s := a.set
 	a.mu.Unlock()
-	saveSettings(a.opts.dir, s)
+	if err := a.persist(); err != nil {
+		fmt.Fprintf(os.Stderr, "q2-deck: config.json: %v\n", err)
+	}
 	a.writeState()
 	return true
 }

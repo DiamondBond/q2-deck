@@ -4,11 +4,12 @@
 // q2-deck is Deck, a Q2 Pod card app: turned on from the Q2's Library → Apps (or by Q2 Pod as Wi-Fi
 // connects, with Start with Wi-Fi), it serves a remote to a phone, tablet or computer on the same
 // Wi-Fi, opened from the QR code (or the address and PIN) the Q2 shows, and found again at
-// q2deck.local (internal/mdns), so a Home Screen icon keeps working (home.go). The page shows what plays and controls it through the firmware's player interface
-// (internal/player, docs/firmware.md), and browses and searches the card's music, which Deck reads
-// itself (internal/library). It runs from the card's .deck folder (copied to /tmp first, so the
-// card is never kept busy), and stops by itself after 15 minutes with no page open. The Q2 glue
-// follows q2-filebrowser's (MIT); -sim plays a stand-in firmware for working on a computer.
+// q2deck.local (internal/mdns), so a Home Screen icon keeps working (home.go). The page shows what
+// plays and controls it through the firmware's player interface (internal/player, docs/firmware.md),
+// and browses and searches the card's music, which Deck reads itself (internal/library). It runs from
+// the card's .deck folder (copied to /tmp first, so the card is never kept busy), and stops by itself
+// after 15 minutes with no page open. The Q2 glue follows q2-filebrowser's (MIT); -sim plays a
+// stand-in firmware for working on a computer.
 package main
 
 import (
@@ -92,6 +93,7 @@ type app struct {
 	ln     net.Listener
 	srv    *http.Server
 
+	save    sync.Mutex // config.json's: one write at a time, the newest settings last (persist)
 	mu      sync.Mutex
 	set     settings
 	used    time.Time // a page or the Q2's, last
@@ -260,6 +262,17 @@ func loadSettings(dir, host string) settings {
 func saveSettings(dir string, s settings) error {
 	b, _ := json.MarshalIndent(s, "", "  ")
 	return q2.WriteFile(filepath.Join(dir, "config.json"), b)
+}
+
+// persist writes the settings as they stand to config.json. Every write after the start goes through
+// it: the snapshot is taken inside the lock, so a write that waits never lands an older one last.
+func (a *app) persist() error {
+	a.save.Lock()
+	defer a.save.Unlock()
+	a.mu.Lock()
+	s := a.set
+	a.mu.Unlock()
+	return saveSettings(a.opts.dir, s)
 }
 
 // listen takes port, or the next free of the nine after it.

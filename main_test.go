@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -599,5 +600,28 @@ func TestEQ(t *testing.T) {
 	os.Remove(filepath.Join(eqs, "q2-eq-studio"))
 	if rw := do(h, "GET", "/eq/", "", nil, false); rw.Code != 404 {
 		t.Fatalf("EQ Studio gone: %d", rw.Code)
+	}
+}
+
+func TestPersistKeepsConfigWhole(t *testing.T) {
+	a, _ := testApp(t, false)
+	var wg sync.WaitGroup
+	for i := 0; i < 200; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			a.mu.Lock()
+			a.set.Tailnet = "http://" + strings.Repeat("x", (i*37)%400) + ":8030"
+			a.mu.Unlock()
+			if err := a.persist(); err != nil {
+				t.Error(err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	b, _ := os.ReadFile(filepath.Join(a.opts.dir, "config.json"))
+	var got settings
+	if err := json.Unmarshal(b, &got); err != nil || got != a.set {
+		t.Fatalf("config.json %v, want %+v: %q", err, a.set, b)
 	}
 }

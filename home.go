@@ -57,9 +57,8 @@ func (a *app) newResponder() *mdns.Responder {
 			}
 			a.mu.Lock()
 			a.set.Host = h
-			s := a.set
 			a.mu.Unlock()
-			saveSettings(a.opts.dir, s)
+			a.persist()
 		},
 		Logf: func(format string, args ...any) { fmt.Fprintf(os.Stderr, "q2-deck: "+format+"\n", args...) },
 	}
@@ -76,15 +75,6 @@ func (a *app) localAddr() string {
 		return ""
 	}
 	return fmt.Sprintf("%s:%d", name, a.port)
-}
-
-// localOrigin is the page's origin at the .local name, answered yet or not: the page may ask it
-// (the CSP's connect-src).
-func (a *app) localOrigin() string {
-	if a.mdns == nil {
-		return ""
-	}
-	return fmt.Sprintf("http://%s.local:%d", a.mdns.Current(), a.port)
 }
 
 // followsWiFi is whether Q2 Pod starts and stops Deck with Wi-Fi: chosen, and a firmware that does it.
@@ -110,9 +100,8 @@ func (a *app) keepWiFi() {
 func (a *app) setWiFi(on bool) error {
 	a.mu.Lock()
 	a.set.WiFi = on
-	s := a.set
 	a.mu.Unlock()
-	if err := saveSettings(a.opts.dir, s); err != nil {
+	if err := a.persist(); err != nil {
 		return err
 	}
 	return setQ2appWiFi(a.opts.dir, on)
@@ -140,9 +129,9 @@ func setQ2appWiFi(dir string, on bool) error {
 		return err
 	}
 	var out []string
-	for _, line := range strings.Split(string(b), "\n") {
+	for _, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
 		line = strings.TrimRight(line, "\r")
-		if k, _, _ := strings.Cut(line, "="); strings.TrimSpace(k) == "wifi" || line == "" {
+		if k, _, _ := strings.Cut(line, "="); strings.TrimSpace(k) == "wifi" || len(b) == 0 {
 			continue
 		}
 		out = append(out, line)
@@ -267,9 +256,8 @@ func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
 		}
 		w.a.mu.Lock()
 		w.a.set.Prefer = strings.TrimPrefix(*body.Prefer, "wifi") // "" for Wi-Fi, as config.json leaves it
-		s := w.a.set
 		w.a.mu.Unlock()
-		if err := saveSettings(w.a.opts.dir, s); err != nil {
+		if err := w.a.persist(); err != nil {
 			refuse(rw, http.StatusInternalServerError, "The card couldn't be written")
 			return
 		}
@@ -278,9 +266,8 @@ func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
 	if body.Hotspot != nil {
 		w.a.mu.Lock()
 		w.a.set.Hotspot = *body.Hotspot
-		s := w.a.set
 		w.a.mu.Unlock()
-		if err := saveSettings(w.a.opts.dir, s); err != nil {
+		if err := w.a.persist(); err != nil {
 			refuse(rw, http.StatusInternalServerError, "The card couldn't be written")
 			return
 		}
@@ -374,7 +361,7 @@ func (w *web) manifest(rw http.ResponseWriter, r *http.Request) {
 
 // csp is the page's policy. Its look for this Deck elsewhere (the .local name, the tailnet's names,
 // short and long, and IPs, which change as Use Tailscale turns sharing on, after the page has loaded)
-// may go to any host on Deck's port: GET /api/hello, nothing sent.
+// may go to any host on Deck's port: GET /api/hello, which the page sends no cookie to.
 func (w *web) csp() string {
 	connect := fmt.Sprintf("'self' http://*:%d https://*:%d", w.a.port, w.a.port)
 	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +

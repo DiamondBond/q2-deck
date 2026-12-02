@@ -25,13 +25,6 @@ export function placeOf(host) {
   return 'other';
 }
 
-// Whether a page at host should move to the .local name: only from a Wi-Fi address, only in a
-// browser tab (an installed icon leaving its address would open outside the app), only when Deck
-// answers there, and once per tab (Back to the old address stays there).
-export function shouldMove({ host, standalone, local, tried }) {
-  return placeOf(host) === 'lan' && !standalone && !!local && !tried;
-}
-
 // Where a page in a browser tab moves, once looked at: to the tailnet's address when Deck prefers it
 // and this phone reaches it there; else from a Wi-Fi IP to the .local name when the phone reaches
 // that; else nowhere (null). An installed icon, and a tab that moved once already, stay.

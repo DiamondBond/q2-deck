@@ -211,5 +211,3 @@ export async function openHotspotGuide() {
   dlg.showModal();
   return dlg;
 }
-
-export { setReady as setHotspotReady };

@@ -82,16 +82,6 @@ const (
 	ready
 )
 
-// Current is the name's first label as it stands: Host, or the one a conflict made it.
-func (r *Responder) Current() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.host == "" {
-		return strings.ToLower(r.Host)
-	}
-	return r.host
-}
-
 // Name is the .local name while it is answered for ("q2deck.local"), else "".
 func (r *Responder) Name() string {
 	r.mu.Lock()
