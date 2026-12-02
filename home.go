@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/DiamondBond/q2-deck/internal/mdns"
 	"github.com/DiamondBond/q2-deck/internal/q2"
@@ -170,28 +171,38 @@ type homeJSON struct {
 	Boot          string  `json:"boot"`
 	StartWithWiFi bool    `json:"startWithWifi"`
 	FollowsWiFi   bool    `json:"followsWifi"` // the firmware starts card apps with Wi-Fi (caps: wifi)
-	// Tailscale (tailnet.go): "none", "installed" (not sharing apps' pages) or "sharing"; Deck's
-	// address there, reached by a page (confirmed) or guessed; its sign-in address; and the preference.
-	Tailscale        string  `json:"tailscale"`
-	Tailnet          *string `json:"tailnet"`
-	TailnetConfirmed bool    `json:"tailnetConfirmed"`
-	TailnetURL       *string `json:"tailnetUrl"`
-	Prefer           string  `json:"prefer"` // "wifi" or "tailnet"
+	// Tailscale (tailnet.go): "none", "installed" (not sharing apps' pages), "restart" (Use Tailscale
+	// turned sharing on; the app takes it at its next start) or "sharing"; Deck's address there,
+	// reached by a page (confirmed) or guessed, every address to look at, the sign-in address; and the
+	// preference.
+	Tailscale        string   `json:"tailscale"`
+	Tailnet          *string  `json:"tailnet"`
+	TailnetConfirmed bool     `json:"tailnetConfirmed"`
+	TailnetTry       []string `json:"tailnetTry"`
+	TailnetURL       *string  `json:"tailnetUrl"`
+	Prefer           string   `json:"prefer"` // "wifi" or "tailnet"
 }
 
 func (w *web) homeState() homeJSON {
 	w.a.mu.Lock()
-	key, on, prefer := w.a.set.Key, w.a.set.WiFi, w.a.set.Prefer
+	key, on, prefer, shared := w.a.set.Key, w.a.set.WiFi, w.a.set.Prefer, w.a.shared
 	w.a.mu.Unlock()
 	h := homeJSON{Boot: w.a.boot, StartWithWiFi: on, FollowsWiFi: w.a.bridge.Has("wifi"), Tailscale: "none", Prefer: "wifi"}
 	if addr := w.a.localAddr(); addr != "" {
 		url := "http://" + addr + "/?k=" + key
 		h.Local, h.URL = &addr, &url
 	}
-	if t := readTailscaleApp(w.a.opts.card); t.sharing {
+	switch t := readTailscaleApp(w.a.opts.card); {
+	case t.sharing && !shared.IsZero():
+		h.Tailscale = "restart"
+	case t.sharing:
 		h.Tailscale = "sharing"
-	} else if t.installed {
+	case t.installed:
 		h.Tailscale = "installed"
+	}
+	h.TailnetTry = w.a.tailnetTry()
+	if h.TailnetTry == nil {
+		h.TailnetTry = []string{}
 	}
 	if origin, confirmed := w.a.tailnet(); origin != "" {
 		url := origin + "/?k=" + key
@@ -208,7 +219,8 @@ func (w *web) home(rw http.ResponseWriter, r *http.Request) {
 }
 
 // setHome takes any of {"startWithWifi": bool}, {"tailnet": origin}, a Tailscale address a page has
-// reached Deck at, and {"prefer": "wifi" | "tailnet"}, which needs that address; it answers the state.
+// reached Deck at, and {"prefer": "wifi" | "tailnet"}: Tailscale turns on the Tailscale app's sharing
+// where it is off, and takes over the Q2's code once a page has reached Deck there. It answers the state.
 func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
 	var body struct {
 		StartWithWiFi *bool   `json:"startWithWifi"`
@@ -229,17 +241,20 @@ func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Prefer != nil {
-		w.a.mu.Lock()
-		ok := *body.Prefer == "wifi" || w.a.set.Tailnet != ""
-		if ok {
-			w.a.set.Prefer = strings.TrimPrefix(*body.Prefer, "wifi") // "" for Wi-Fi, as config.json leaves it
+		if t := readTailscaleApp(w.a.opts.card); *body.Prefer == "tailnet" && t.installed && !t.sharing {
+			if err := shareOnTailnet(w.a.opts.card); err != nil {
+				refuse(rw, http.StatusInternalServerError, "Tailscale's settings couldn't be written")
+				return
+			}
+			w.a.mu.Lock()
+			w.a.shared = time.Now()
+			w.a.mu.Unlock()
+			w.a.guess.reset()
 		}
+		w.a.mu.Lock()
+		w.a.set.Prefer = strings.TrimPrefix(*body.Prefer, "wifi") // "" for Wi-Fi, as config.json leaves it
 		s := w.a.set
 		w.a.mu.Unlock()
-		if !ok {
-			refuse(rw, http.StatusConflict, "No page has reached Deck through Tailscale yet")
-			return
-		}
 		if err := saveSettings(w.a.opts.dir, s); err != nil {
 			refuse(rw, http.StatusInternalServerError, "The card couldn't be written")
 			return
@@ -340,7 +355,7 @@ func (w *web) csp() string {
 	if o := w.a.localOrigin(); o != "" {
 		connect += " " + o
 	}
-	if o, _ := w.a.tailnet(); o != "" {
+	for _, o := range w.a.tailnetTry() {
 		connect += " " + o
 	}
 	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +

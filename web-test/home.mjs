@@ -9,7 +9,7 @@
 //   node web-test/home.mjs        (DECK_URL, DECK_KEY as for shots.mjs; the simulator's -host as
 //                                  DECK_HOST, q2deck-sim by default)
 import http from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { chromium, executablePath } from './pw.mjs';
 
@@ -20,6 +20,7 @@ const LOCAL = `${process.env.DECK_HOST || 'q2deck-sim'}.local:${BASE.port || 80}
 const WIFI = `192.168.77.1:${BASE.port || 80}`; // an address the QR code could hold
 const TAILNET = `100.101.102.103:${BASE.port || 80}`; // the Q2's on a tailnet, as Q2 Apps on Tailscale shares Deck
 const STATE = '/tmp/deckdev/q2-deck.state';
+const CARD = process.env.DECK_CARD || '/tmp/deckcard'; // the simulator's -card
 
 // A forward proxy: every host to the simulator, those in refuse closed.
 function proxy(refuse = []) {
@@ -35,6 +36,10 @@ function proxy(refuse = []) {
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, url: `http://127.0.0.1:${server.address().port}` })));
 }
+
+// From Wi-Fi, as a Q2 starts: Use Tailscale off.
+await fetch(new URL('/api/home', BASE), { method: 'POST', headers: { Cookie: `q2deck=${KEY}`, 'X-Q2': '1', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ prefer: 'wifi' }) });
 
 const through = await proxy();
 const refusing = await proxy([LOCAL]);
@@ -201,31 +206,44 @@ await step("a computer's: a code to scan with the phone, then its own steps", as
 
 const home = async (page) => page.evaluate(() => fetch('/api/home').then((r) => r.json()));
 const config = () => JSON.parse(readFileSync(`${DIR}/config.json`, 'utf8'));
+const note = (page) => page.textContent('#useTailscaleNote');
+const tsSettings = `${CARD}/.tailscale/settings`;
+
+// The card has the Tailscale app, not sharing apps' pages: Use Tailscale turns that on itself.
+mkdirSync(`${CARD}/.tailscale`, { recursive: true });
+writeFileSync(`${CARD}/.tailscale/q2app`, 'name=Tailscale\nwifi=1\nrow=network\n');
+writeFileSync(tsSettings, 'hostname=q2-pod\nports=\napps=off\n');
 
 {
-  const { ctx, page } = await context(through, { userAgent: UA.iphone });
-  await step('opened through Tailscale, Deck keeps the address', async () => {
-    await page.goto(`http://${TAILNET}/?k=${KEY}#/settings`);
-    await page.waitForFunction(() => /Anywhere, with Tailscale on/.test(document.body.innerText), null, { timeout: 6000 });
-    await page.waitForFunction(() => fetch('/api/home').then((r) => r.json()).then((h) => h.tailnetConfirmed), null, { timeout: 4000 });
-    assert.equal((await home(page)).tailnet, `http://${TAILNET}`);
-    assert.equal(config().tailnet, `http://${TAILNET}`);
+  const { ctx, page } = await context(noTailnet, { userAgent: UA.iphone });
+  await step('Use Tailscale: one switch; it turns the Tailscale app’s sharing on and says what’s left', async () => {
+    await page.goto(`http://${LOCAL}/?k=${KEY}#/settings`);
+    await page.waitForSelector('#useTailscale', { timeout: 6000 });
+    if (await page.isChecked('#useTailscale')) {
+      await page.click('label[for=useTailscale]');
+      await page.waitForFunction(() => !document.getElementById('useTailscale').checked && !document.getElementById('useTailscale').disabled);
+    }
+    assert.match(await note(page), /from anywhere your phone has Tailscale on/);
+    await page.click('label[for=useTailscale]');
+    await page.waitForFunction(() => document.getElementById('useTailscale')?.checked && !document.getElementById('useTailscale').disabled, null, { timeout: 8000 });
+    assert.equal(config().prefer, 'tailnet');
+    assert.equal(readFileSync(tsSettings, 'utf8'), 'hostname=q2-pod\nports=\napps=on\nhttps=on\n');
+    assert.match(await note(page), /Almost: Tailscale on the Q2 takes it when it next starts/);
   });
   await ctx.close();
 }
 
 {
   const { ctx, page } = await context(through, { userAgent: UA.iphone });
-  await step('Settings: Open Deck Through Tailscale moves there, and the Q2’s code holds it', async () => {
-    await page.goto(`http://${LOCAL}/?k=${KEY}#/settings`);
-    const seg = page.locator('.prefer-row [role=radio]');
-    await seg.first().waitFor({ timeout: 6000 });
-    assert.deepEqual(await seg.evaluateAll((b) => b.map((x) => `${x.textContent}:${x.getAttribute('aria-checked')}`)), ['Wi-Fi:true', 'Tailscale:false']);
-    await page.click('.prefer-row [role=radio] >> text=Tailscale');
-    await page.waitForURL((u) => u.host === TAILNET, { timeout: 8000 });
-    assert.equal(new URL(page.url()).hash, '#/settings');
+  await step('opened through Tailscale, Deck keeps the address, and says it’s on', async () => {
+    await page.goto(`http://${TAILNET}/?k=${KEY}#/settings`);
     await page.waitForFunction(() => /Anywhere, with Tailscale on/.test(document.body.innerText), null, { timeout: 6000 });
-    assert.equal(config().prefer, 'tailnet');
+    await page.waitForFunction(() => fetch('/api/home').then((r) => r.json()).then((h) => h.tailnetConfirmed && h.tailscale === 'sharing'), null, { timeout: 4000 });
+    assert.equal(config().tailnet, `http://${TAILNET}`);
+    await page.goto(`http://${TAILNET}/#/albums`);
+    await page.goto(`http://${TAILNET}/#/settings`);
+    await page.waitForSelector('#useTailscaleNote');
+    assert.match(await note(page), /^On: Deck opens wherever this phone has Tailscale on/);
     const state = readFileSync(STATE, 'utf8');
     assert.match(state, new RegExp(`^addr=${TAILNET.replace(/\./g, '\\.')}$`, 'm'));
     assert.match(state, /^note=Use a phone with Tailscale on$/m);
@@ -235,7 +253,7 @@ const config = () => JSON.parse(readFileSync(`${DIR}/config.json`, 'utf8'));
 
 {
   const { ctx, page } = await context(through, { userAgent: UA.iphone });
-  await step('preferring Tailscale, a page at the Wi-Fi address goes to the tailnet’s', async () => {
+  await step('with it on, a page at the Wi-Fi address goes to the tailnet’s', async () => {
     await page.goto(`http://${WIFI}/?k=${KEY}#/albums`);
     await page.waitForURL((u) => u.host === TAILNET, { timeout: 8000 });
     assert.equal(new URL(page.url()).hash, '#/albums');
@@ -245,19 +263,34 @@ const config = () => JSON.parse(readFileSync(`${DIR}/config.json`, 'utf8'));
 
 {
   const { ctx, page } = await context(noTailnet, { userAgent: UA.iphone });
-  await step('…and with Tailscale off on the phone, to the .local name instead', async () => {
+  await step('…and with Tailscale off on the phone, to the .local name, which says to turn it on', async () => {
     await page.goto(`http://${WIFI}/?k=${KEY}#/settings`);
     await page.waitForURL((u) => u.host === LOCAL, { timeout: 10000 });
-    await page.click('.prefer-row [role=radio] >> text=Wi-Fi');
-    await page.waitForFunction(() => /Deck opens on Wi-Fi/.test(document.getElementById('toasts').textContent), null, { timeout: 4000 });
+    await page.waitForFunction(() => /turn Tailscale on here/.test(document.getElementById('useTailscaleNote')?.textContent), null, { timeout: 8000 });
+    await page.click('label[for=useTailscale]'); // off
+    await page.waitForFunction(() => !document.getElementById('useTailscale').checked && !document.getElementById('useTailscale').disabled, null, { timeout: 6000 });
     assert.equal(config().prefer, undefined);
     assert.match(readFileSync(STATE, 'utf8'), /^note=Use a phone on the same Wi-Fi$/m);
-    await page.click('.prefer-row [role=radio] >> text=Tailscale');
-    await page.waitForFunction(() => /can’t reach the Q2 through Tailscale/.test(document.getElementById('toasts').textContent), null, { timeout: 6000 });
-    assert.equal(config().prefer, undefined);
+    assert.match(readFileSync(tsSettings, 'utf8'), /apps=on/); // other apps may share through it
   });
   await ctx.close();
 }
+
+{
+  const { ctx, page } = await context(through, { userAgent: UA.iphone });
+  await step('turned on where the phone reaches it, the page goes there to be added', async () => {
+    await page.goto(`http://${LOCAL}/?k=${KEY}#/settings`);
+    await page.waitForSelector('#useTailscale', { timeout: 6000 });
+    await page.click('label[for=useTailscale]');
+    await page.waitForURL((u) => u.host === TAILNET, { timeout: 8000 });
+    assert.equal(new URL(page.url()).hash, '#/settings');
+    await page.waitForSelector('.add-btn');
+    await page.click('label[for=useTailscale]'); // off again, as it started
+    await page.waitForFunction(() => !document.getElementById('useTailscale').checked && !document.getElementById('useTailscale').disabled, null, { timeout: 6000 });
+  });
+  await ctx.close();
+}
+rmSync(`${CARD}/.tailscale`, { recursive: true, force: true });
 
 await browser.close();
 through.server.close();

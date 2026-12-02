@@ -5,6 +5,7 @@ package main
 
 import (
 	"errors"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +55,7 @@ func tailscaleCard(t *testing.T, card, settings string, search bool) {
 
 func TestTailnetGuess(t *testing.T) {
 	card := t.TempDir()
-	if g := tailnetGuess(card, 8030); g != "" {
+	if g := tailnetGuess(card, 8030); g != nil {
 		t.Fatalf("no Tailscale app: %q", g)
 	}
 	was := lookupTailnet
@@ -72,12 +73,14 @@ func TestTailnetGuess(t *testing.T) {
 	}{
 		{"hostname=q2-pod\nports=\napps=on\nhttps=on\n", true, "https://q2-pod.tail1234.ts.net:8030"},
 		{"hostname=Den\napps=on\n", true, "http://100.101.102.103:8030"}, // plain HTTP: its IP
-		{"hostname=q2-pod\napps=on\n", true, ""},                         // a name that doesn't resolve
-		{"hostname=q2-pod\nhttps=on\n", true, ""},                        // not sharing apps' pages
-		{"hostname=q2-pod\napps=on\nhttps=on\n", false, ""},              // not connected: no search line
+		// HTTPS chosen: its name first, then its IP, where the app serves pages without a certificate
+		{"hostname=den\napps=on\nhttps=on\n", true, "https://den.tail1234.ts.net:8030 http://100.101.102.103:8030"},
+		{"hostname=q2-pod\napps=on\n", true, ""},            // a name that doesn't resolve
+		{"hostname=q2-pod\nhttps=on\n", true, ""},           // not sharing apps' pages
+		{"hostname=q2-pod\napps=on\nhttps=on\n", false, ""}, // not connected: no search line
 	} {
 		tailscaleCard(t, card, c.settings, c.search)
-		if g := tailnetGuess(card, 8030); g != c.want {
+		if g := strings.Join(tailnetGuess(card, 8030), " "); g != c.want {
 			t.Errorf("%q, search %v: %q, want %q", c.settings, c.search, g, c.want)
 		}
 	}
@@ -103,9 +106,14 @@ func TestPreferTailnet(t *testing.T) {
 		t.Fatalf("the page may look there: %s", p)
 	}
 
-	// Not yet reached by a page: not preferred.
-	if rw := do(h, "POST", "/api/home", `{"prefer":"tailnet"}`, c, true); rw.Code != 409 {
-		t.Fatalf("prefer before reached: %d", rw.Code)
+	// Preferred before a page has reached Deck there: kept, the Q2's code still the Wi-Fi's.
+	if rw := do(h, "POST", "/api/home", `{"prefer":"tailnet"}`, c, true); rw.Code != 200 || homeOf(t, rw.Body.String()).Prefer != "tailnet" {
+		t.Fatalf("prefer before reached: %d %s", rw.Code, rw.Body)
+	}
+	if ip := q2.LocalIP(); ip != "" {
+		if state, _ := os.ReadFile(a.status.Path); !strings.Contains(string(state), "addr="+ip+":8030\n") {
+			t.Fatalf("not reached, the code went to the tailnet: %s", state)
+		}
 	}
 	if rw := do(h, "POST", "/api/home", `{"tailnet":"https://evil.example:8030"}`, c, true); rw.Code != 400 {
 		t.Fatalf("not a tailnet's: %d", rw.Code)
@@ -149,5 +157,50 @@ func TestPreferTailnet(t *testing.T) {
 		if state, _ := os.ReadFile(a.status.Path); !strings.Contains(string(state), "addr="+q2.LocalIP()+":8030\n") {
 			t.Fatalf("state: %s", state)
 		}
+	}
+}
+
+// Use Tailscale with the Tailscale app not sharing pages: Deck turns its sharing on, in its settings,
+// the rest kept, and says the app takes it at its next start, until a page reaches Deck there.
+func TestUseTailscaleTurnsSharingOn(t *testing.T) {
+	a, h := testApp(t, false)
+	c := signedIn(a)
+	a.port = 8030
+	tailscaleCard(t, a.opts.card, "hostname=den\r\nports=4533\nlogs=on\napps=off\n", true)
+	was := lookupTailnet
+	t.Cleanup(func() { lookupTailnet = was })
+	lookupTailnet = func(string) (string, error) { return "100.101.102.103", nil }
+	a.guess.reset()
+	if got := homeOf(t, do(h, "GET", "/api/home", "", c, false).Body.String()); got.Tailscale != "installed" || len(got.TailnetTry) != 0 {
+		t.Fatalf("before: %+v", got)
+	}
+	rw := do(h, "POST", "/api/home", `{"prefer":"tailnet"}`, c, true)
+	got := homeOf(t, rw.Body.String())
+	if rw.Code != 200 || got.Tailscale != "restart" || got.Prefer != "tailnet" ||
+		strings.Join(got.TailnetTry, " ") != "https://den.tail1234.ts.net:8030 http://100.101.102.103:8030" {
+		t.Fatalf("on: %d %s", rw.Code, rw.Body)
+	}
+	if b, _ := os.ReadFile(filepath.Join(a.opts.card, ".tailscale", "settings")); string(b) != "hostname=den\nports=4533\nlogs=on\napps=on\nhttps=on\n" {
+		t.Fatalf("Tailscale's settings: %q", b)
+	}
+	if p := do(h, "GET", "/", "", nil, false).Header().Get("Content-Security-Policy"); !strings.Contains(p, " https://den.tail1234.ts.net:8030 http://100.101.102.103:8030;") {
+		t.Fatalf("the page may look at both: %s", p)
+	}
+	// Any request through the tailnet says the app shares Deck now.
+	r := httptest.NewRequest("GET", "/api/hello", nil)
+	r.Host = "100.101.102.103:8030"
+	h.ServeHTTP(httptest.NewRecorder(), r)
+	if got := homeOf(t, do(h, "GET", "/api/home", "", c, false).Body.String()); got.Tailscale != "sharing" {
+		t.Fatalf("after a request through the tailnet: %+v", got)
+	}
+	// A page reached Deck at the IP (no certificate): kept.
+	got = homeOf(t, do(h, "POST", "/api/home", `{"tailnet":"http://100.101.102.103:8030"}`, c, true).Body.String())
+	if got.Tailscale != "sharing" || !got.TailnetConfirmed || *got.Tailnet != "http://100.101.102.103:8030" || got.TailnetTry[0] != "http://100.101.102.103:8030" {
+		t.Fatalf("reached: %+v", got)
+	}
+	// Wi-Fi again leaves the Tailscale app's sharing as it is: other apps may use it.
+	do(h, "POST", "/api/home", `{"prefer":"wifi"}`, c, true)
+	if b, _ := os.ReadFile(filepath.Join(a.opts.card, ".tailscale", "settings")); !strings.Contains(string(b), "apps=on") {
+		t.Fatal("sharing turned off")
 	}
 }

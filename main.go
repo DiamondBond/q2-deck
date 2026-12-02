@@ -96,6 +96,7 @@ type app struct {
 	streams int       // event streams open
 	addr    string    // ip:port, "" without Wi-Fi
 	link    string    // the page's address the Q2 shows: http://addr, or the tailnet's preferred
+	shared  time.Time // when Use Tailscale turned on the Tailscale app's sharing, until a page reaches Deck there
 	qrFor   string
 	qrHex   string
 	qrSize  int

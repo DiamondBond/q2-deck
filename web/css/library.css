@@ -619,7 +619,6 @@ body:not([data-status=playing]) .eq-bars i { animation-play-state: paused; }
 .group-row .grow { flex: 1; min-width: 0; }
 .group-value { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 .group-row .seg { flex: 1; }
-.prefer-row .seg { flex: 0 0 auto; min-width: 176px; }
 .group-btn { width: 100%; text-align: left; color: var(--text); }
 .group-btn:hover { background: var(--hover); }
 .group-btn .i { color: var(--brand); }

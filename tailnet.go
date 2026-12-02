@@ -6,9 +6,10 @@ package main
 // Deck through Tailscale. With Tailscale for Q2 Pod (github.com/js-surya/q2-tailscale) on the card and
 // its Q2 Apps on Tailscale on, Deck's page is also at the Q2's Tailscale address, on Deck's port:
 // https://<name>.<tailnet>.ts.net:8030 with its Use HTTPS, else http://<Tailscale IP>:8030. That works
-// wherever the phone has Tailscale on, so Settings can make it the address Deck opens at (Prefer):
-// the Q2's code holds it, a page elsewhere moves there when the phone reaches it, and an icon is added
-// from there.
+// wherever the phone has Tailscale on, so Settings' Use Tailscale makes it the address Deck opens at
+// (Prefer): the Q2's code holds it, a page elsewhere moves there when the phone reaches it, and an
+// icon is added from there. Turned on with the Tailscale app not sharing pages, it turns that on too,
+// in the app's settings on the card, which the app reads as it starts (its next Wi-Fi connection).
 //
 // Deck can't ask the Tailscale app for the address (its socket is root's, Deck isn't), so it guesses
 // it from what that app leaves readable (its settings on the card, its search domain in
@@ -19,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -27,6 +29,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/DiamondBond/q2-deck/internal/q2"
 )
 
 // resolvConf is where the Tailscale app writes its search domain; tests point it elsewhere.
@@ -115,33 +119,41 @@ func tailnetSuffix() string {
 	return ""
 }
 
-// tailnetGuess is where Deck's page should be on the tailnet, by the Tailscale app's settings: its
-// ts.net name over HTTPS, its IP over plain HTTP; "" while it isn't sharing or isn't connected.
-func tailnetGuess(card string, port int) string {
+// tailnetGuess is where Deck's page may be on the tailnet, by the Tailscale app's settings, likeliest
+// first: its ts.net name over HTTPS when chosen, then its IP over plain HTTP (where the app serves
+// pages when it couldn't get a certificate); none while it isn't sharing or isn't connected.
+func tailnetGuess(card string, port int) []string {
 	t := readTailscaleApp(card)
 	suffix := tailnetSuffix()
 	if !t.sharing || suffix == "" {
-		return ""
+		return nil
 	}
 	name := t.hostname + "." + suffix
+	var out []string
 	if t.https {
-		return fmt.Sprintf("https://%s:%d", name, port)
+		out = append(out, fmt.Sprintf("https://%s:%d", name, port))
 	}
-	ip, err := lookupTailnet(name)
-	if err != nil {
-		return ""
+	if ip, err := lookupTailnet(name); err == nil {
+		out = append(out, fmt.Sprintf("http://%s:%d", ip, port))
 	}
-	return fmt.Sprintf("http://%s:%d", ip, port)
+	return out
 }
 
 // guesses keeps tailnetGuess for half a minute: the CSP asks for it with every request.
 type guesses struct {
 	mu   sync.Mutex
 	at   time.Time
-	last string
+	last []string
 }
 
-func (g *guesses) get(card string, port int) string {
+// reset makes the next get look again.
+func (g *guesses) reset() {
+	g.mu.Lock()
+	g.at = time.Time{}
+	g.mu.Unlock()
+}
+
+func (g *guesses) get(card string, port int) []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if time.Since(g.at) > 30*time.Second {
@@ -150,16 +162,70 @@ func (g *guesses) get(card string, port int) string {
 	return g.last
 }
 
-// tailnet is the Tailscale address to offer: the one a page reached, else the guess; and whether a
-// page has reached it.
+// tailnet is the Tailscale address to offer: the one a page reached, else the likeliest guess; and
+// whether a page has reached it.
 func (a *app) tailnet() (origin string, confirmed bool) {
+	if try := a.tailnetTry(); len(try) > 0 {
+		a.mu.Lock()
+		confirmed = a.set.Tailnet == try[0]
+		a.mu.Unlock()
+		return try[0], confirmed
+	}
+	return "", false
+}
+
+// tailnetTry is every address a page may look for Deck at on the tailnet: the one reached before
+// first, then the guesses.
+func (a *app) tailnetTry() []string {
 	a.mu.Lock()
 	kept := a.set.Tailnet
 	a.mu.Unlock()
+	var out []string
 	if kept != "" {
-		return kept, true
+		out = append(out, kept)
 	}
-	return a.guess.get(a.opts.card, a.port), false
+	for _, g := range a.guess.get(a.opts.card, a.port) {
+		if g != kept {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// shareOnTailnet turns on the Tailscale app's Q2 Apps on Tailscale, over HTTPS (which it uses only
+// where the tailnet has HTTPS on), in its settings on the card, the other lines as they were. The app
+// reads them as it starts. Its own page shows the switch on, and turns it off as ever.
+func shareOnTailnet(card string) error {
+	path := filepath.Join(card, ".tailscale", "settings")
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		k, _, _ := strings.Cut(strings.TrimRight(line, "\r"), "=")
+		if k = strings.TrimSpace(k); k == "apps" || k == "https" || strings.TrimSpace(line) == "" {
+			continue
+		}
+		out = append(out, strings.TrimRight(line, "\r"))
+	}
+	out = append(out, "apps=on", "https=on")
+	return q2.WriteFile(path, []byte(strings.Join(out, "\n")+"\n"))
+}
+
+// cameThroughTailnet notes a request that reached Deck at a Tailscale address: the Tailscale app shares
+// Deck, so Use Tailscale's sharing waits for nothing more.
+func (a *app) cameThroughTailnet(r *http.Request) {
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host = r.Host
+	}
+	if !tailnetHost(host) {
+		return
+	}
+	a.mu.Lock()
+	a.shared = time.Time{}
+	a.mu.Unlock()
 }
 
 // keepTailnet keeps origin as reached by a page, when it is Deck's at a Tailscale address.
@@ -174,6 +240,7 @@ func (a *app) keepTailnet(origin string) bool {
 		return true
 	}
 	a.set.Tailnet = o
+	a.shared = time.Time{} // reached: the Tailscale app shares Deck
 	s := a.set
 	a.mu.Unlock()
 	saveSettings(a.opts.dir, s)

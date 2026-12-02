@@ -70,15 +70,18 @@ export function localReachable() {
   return reach;
 }
 
-// Whether this phone reaches Deck at its tailnet address (Tailscale on here, and on the Q2 with its
-// Q2 Apps on Tailscale), looked at once a page. A guessed address it reaches is kept by Deck.
-export function tailnetReachable() {
-  tailReach ??= homeState().then(async (home) => {
-    if (!home?.tailnet) return false;
-    if (location.origin === home.tailnet) return true;
-    const ok = await answers(home.tailnet, home.boot);
-    if (ok && !home.tailnetConfirmed) await setHome({ tailnet: home.tailnet }).catch(() => {});
-    return ok;
+// Whether this phone reaches Deck at its tailnet address (Tailscale on here, and on the Q2 sharing
+// its apps' pages), looked at once a page unless asked again: each address Deck offers, in turn. The
+// one it reaches is kept by Deck.
+export function tailnetReachable({ again = false } = {}) {
+  if (again) tailReach = null;
+  tailReach ??= homeState({ fresh: again }).then(async (home) => {
+    for (const origin of home?.tailnetTry || []) {
+      if (origin !== location.origin && !(await answers(origin, home.boot))) continue;
+      if (origin !== home.tailnet || !home.tailnetConfirmed) await setHome({ tailnet: origin }).catch(() => {});
+      return true;
+    }
+    return false;
   }).catch(() => false);
   return tailReach;
 }

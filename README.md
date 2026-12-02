@@ -39,7 +39,7 @@ Turn on **Start with Wi-Fi** (on the Q2's Deck page, or in Settings) and Q2 Pod 
 
 **Away from any Wi-Fi the phone shares**, [Tailscale for Q2 Pod](https://github.com/js-surya/q2-tailscale) with **Q2 Apps on Tailscale** on puts Deck at the Q2's Tailscale address, which works from anywhere your phone has Tailscale on. With its **Use HTTPS**, that address is secure, so an icon added there opens Deck even with the Q2 out of reach, says so, and reconnects once it's back.
 
-**Settings → Home Screen → Open Through: Tailscale** makes that the address Deck opens at: the Q2's code holds it, a page opened elsewhere moves there when the phone reaches it, and Add to Home Screen adds it from there. A phone with Tailscale off still gets q2deck.local. Deck learns the address from the Tailscale app's settings (its name, `https=on`) and its search domain, or from a page opened at it, and offers Tailscale once this phone has reached Deck there; Wi-Fi is the default.
+**Settings → Home Screen → Use Tailscale** makes that the address Deck opens at: the Q2's code holds it, a page opened elsewhere moves there when the phone reaches it, and Add to Home Screen adds it from there. A phone with Tailscale off still gets q2deck.local. It's one switch: with Q2 Apps on Tailscale off, it turns that on (with Use HTTPS) in the Tailscale app's settings on the card, which the app takes when it next starts; the note under the switch says when that's still to come, or when the phone needs Tailscale on. Deck works the address out from the Tailscale app's settings and its search domain, or from a page opened at it, and the Q2's code moves there once a phone has reached Deck there. Off is the default.
 
 ### What plays
 

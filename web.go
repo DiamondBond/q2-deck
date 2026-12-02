@@ -65,6 +65,7 @@ func newWeb(a *app) http.Handler {
 	}))
 	mux.Handle("/eq/", w.eq())
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		w.a.cameThroughTailnet(r)
 		h := rw.Header()
 		h.Set("Content-Security-Policy", w.csp())
 		h.Set("X-Frame-Options", "DENY")
