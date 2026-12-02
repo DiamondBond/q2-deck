@@ -19,7 +19,7 @@ import { settingsView } from './views/settings.js';
 import { setAccent } from './accent.js';
 import { q2View } from './views/q2.js';
 import { eqView, checkEQ } from './views/eq.js';
-import { moveHome, keepOffline } from './home.js';
+import { moveHome, keepOffline, learnTailnet } from './home.js';
 
 const VIEWS = {
   mixes, mixPick, mix,
@@ -258,7 +258,8 @@ async function start() {
   try {
     player.info = await getInfo();
     lastLibState = player.info?.library?.state ?? null;
-    moveHome(); // to q2deck.local, from the QR code's IP, when the phone reaches it there
+    learnTailnet(); // opened through Tailscale: Deck keeps the address
+    moveHome(); // to q2deck.local, from the QR code's IP, when the phone reaches it there (or the tailnet's)
   } catch {
     // The banner says the Q2 is out of reach; the events reconnect when it's back.
   }

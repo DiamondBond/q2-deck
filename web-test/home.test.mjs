@@ -1,7 +1,7 @@
 // node --test web-test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeOf, shouldMove, moveTo, deviceOf, isPhone, addSteps, runs } from '../web/js/home-core.js';
+import { placeOf, shouldMove, moveTarget, moveTo, deviceOf, isPhone, addSteps, runs } from '../web/js/home-core.js';
 
 test('placeOf: Wi-Fi addresses, .local, tailnets', () => {
   for (const h of ['192.168.1.50', '10.0.0.7', '172.16.4.2', '172.31.255.1', '169.254.3.3']) assert.equal(placeOf(h), 'lan', h);
@@ -75,4 +75,17 @@ test('runs: **bold** words', () => {
   assert.deepEqual(runs('Tap **⋮** at the top right'), [['Tap ', false], ['⋮', true], [' at the top right', false]]);
   assert.deepEqual(runs('**Add**'), [['Add', true]]);
   assert.deepEqual(runs('plain'), [['plain', false]]);
+});
+
+test('moveTarget: Tailscale when preferred and reached, else the .local name from a Wi-Fi address', () => {
+  const base = { place: 'lan', standalone: false, tried: false, prefer: 'wifi', tailnetOk: false, localOk: true };
+  assert.equal(moveTarget(base), 'local');
+  assert.equal(moveTarget({ ...base, prefer: 'tailnet', tailnetOk: true }), 'tailnet');
+  assert.equal(moveTarget({ ...base, prefer: 'tailnet', tailnetOk: false }), 'local'); // Tailscale off on this phone
+  assert.equal(moveTarget({ ...base, place: 'local', prefer: 'tailnet', tailnetOk: true }), 'tailnet');
+  assert.equal(moveTarget({ ...base, place: 'local' }), null);
+  assert.equal(moveTarget({ ...base, place: 'tailnet', prefer: 'tailnet', tailnetOk: true }), null); // there already
+  assert.equal(moveTarget({ ...base, prefer: 'wifi', tailnetOk: true, localOk: false }), null); // reached, not preferred
+  assert.equal(moveTarget({ ...base, standalone: true, prefer: 'tailnet', tailnetOk: true }), null);
+  assert.equal(moveTarget({ ...base, tried: true }), null);
 });

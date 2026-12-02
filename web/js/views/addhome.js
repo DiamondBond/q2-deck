@@ -4,8 +4,8 @@
 
 import { h, icon } from '../dom.js';
 import { toast } from '../ui/toast.js';
-import { homeState, localReachable, place, canInstall, install } from '../home.js';
-import { deviceOf, isPhone, addSteps, runs, moveTo } from '../home-core.js';
+import { homeState, localReachable, tailnetReachable, goTo, place, canInstall, install } from '../home.js';
+import { deviceOf, isPhone, addSteps, runs } from '../home-core.js';
 
 export const device = () => deviceOf(navigator.userAgent, navigator.maxTouchPoints || 0);
 
@@ -16,9 +16,14 @@ export function addLabel(dev = device()) {
 }
 
 export async function addToHomeScreen() {
-  if (place() === 'lan' && await localReachable()) {
-    const home = await homeState();
-    location.href = moveTo(home.url, '#/settings?add=1'); // the sheet opens there
+  const home = await homeState().catch(() => null);
+  const where = place();
+  if (home?.prefer === 'tailnet' && where !== 'tailnet' && await tailnetReachable()) {
+    goTo('tailnet', '#/settings?add=1'); // the sheet opens there
+    return;
+  }
+  if (where === 'lan' && await localReachable()) {
+    goTo('local', '#/settings?add=1');
     return;
   }
   if (canInstall()) {

@@ -112,7 +112,7 @@ func TestStartWithWiFi(t *testing.T) {
 		t.Fatalf("no field: %d", rw.Code)
 	}
 	rw := do(h, "POST", "/api/home", `{"startWithWifi":true}`, c, true)
-	if rw.Code != 200 || rw.Body.String() != `{"followsWifi":true,"ok":true,"startWithWifi":true}`+"\n" {
+	if got := homeOf(t, rw.Body.String()); rw.Code != 200 || !strings.Contains(rw.Body.String(), `"ok":true`) || !got.StartWithWiFi || !got.FollowsWiFi {
 		t.Fatalf("on: %d %s", rw.Code, rw.Body)
 	}
 	if b, _ := os.ReadFile(q2app); string(b) != "name=Deck\nqr=1\nrow=library\nplayer=1\nwifi=1\n" {

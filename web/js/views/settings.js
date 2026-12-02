@@ -9,7 +9,7 @@ import { accentName } from '../accent-core.js';
 import { q2Accent, followingAccent, followAccent } from '../accent.js';
 import { page } from './common.js';
 import { eq } from './eq.js';
-import { homeState, setStartWithWifi, localReachable, place, standalone, onInstallChange } from '../home.js';
+import { homeState, setStartWithWifi, setPrefer, localReachable, tailnetReachable, goTo, place, standalone, onInstallChange } from '../home.js';
 import { addToHomeScreen, openAddSheet, addLabel } from './addhome.js';
 
 const OUTPUTS = { jack: 'Headphones', bluetooth: 'Bluetooth', usb: 'USB', airplay: 'AirPlay' };
@@ -26,7 +26,37 @@ const WORKS = {
   localhost: 'This computer',
 };
 
-// The Home Screen: the button that adds Deck, where this address works, and Start with Wi-Fi.
+const hostOf = (origin) => origin?.replace(/^https?:\/\//, '');
+
+// Wi-Fi or Tailscale: the address Deck opens at, the Q2's code included. Tailscale only once this
+// phone reaches Deck there, as an icon added there needs.
+async function prefer(home, value, redraw) {
+  if (value === home.prefer) return;
+  try {
+    if (value === 'tailnet') {
+      const here = place() === 'tailnet';
+      if (!here && !(await tailnetReachable())) {
+        toast('This phone can’t reach the Q2 through Tailscale. Turn Tailscale on here, then try again.', 'warn');
+        return;
+      }
+      await setPrefer('tailnet', here ? location.origin : home.tailnet);
+      if (!here && !standalone()) {
+        goTo('tailnet', '#/settings'); // there, to add it to the Home Screen
+        return;
+      }
+      toast('Deck opens through Tailscale, the Q2’s code too', 'ok');
+    } else {
+      await setPrefer('wifi');
+      toast('Deck opens on Wi-Fi, the Q2’s code too', 'ok');
+    }
+  } catch (error) {
+    toast(error.message, 'warn');
+  }
+  redraw();
+}
+
+// The Home Screen: the button that adds Deck, where this address works, Wi-Fi or Tailscale, and
+// Start with Wi-Fi.
 function homeGroup(home, reachable, redraw) {
   const where = place();
   const installed = standalone();
@@ -35,17 +65,42 @@ function homeGroup(home, reachable, redraw) {
     : h('button.group-row.group-btn.add-btn', { type: 'button', onclick: addToHomeScreen },
       icon('add-square'), h('span.grow', null, addLabel()), icon('forward', 'chev')),
   row('Works On', WORKS[where] || location.host)];
-  let foot = null;
+  const foot = [];
+
+  if (home?.tailnet) {
+    const pick = home.prefer === 'tailnet' ? 'tailnet' : 'wifi';
+    rows.push(h('div.group-row.prefer-row', null, h('span.grow', null, 'Open Through'),
+      h('div.seg', { role: 'radiogroup', 'aria-label': 'Open Deck through' },
+        [['wifi', 'Wi-Fi'], ['tailnet', 'Tailscale']].map(([v, label]) => h('button', {
+          type: 'button', role: 'radio', 'aria-checked': String(pick === v), onclick: () => prefer(home, v, redraw),
+        }, label)))));
+    if (pick === 'tailnet' && where !== 'tailnet') {
+      if (installed) {
+        rows.push(h('a.group-row.group-btn', { href: home.tailnetUrl }, icon('device'),
+          h('span.grow', null, 'Open at ', h('b', null, hostOf(home.tailnet))), icon('forward', 'chev')));
+        foot.push('This icon opens on Wi-Fi. Open Deck through Tailscale and add it again for one that works anywhere.');
+      } else {
+        foot.push('Add to Home Screen goes to Deck’s Tailscale address first, when this phone has Tailscale on.');
+      }
+    } else if (pick === 'tailnet') {
+      foot.push('The icon and the Q2’s code open Deck wherever your phone has Tailscale on.');
+    } else {
+      foot.push('Tailscale works anywhere your phone has it on; Wi-Fi works without it, where the phone shares the Q2’s Wi-Fi.');
+    }
+  } else if (home?.tailscale === 'installed') {
+    foot.push('To open Deck from anywhere, turn on Q2 Apps on Tailscale in the Q2’s Tailscale settings.');
+  }
+
   if (where === 'lan' && home?.local && reachable) {
     if (installed) {
       rows.push(h('a.group-row.group-btn', { href: home.url }, icon('device'),
         h('span.grow', null, 'Open at ', h('b', null, home.local)), icon('forward', 'chev')));
-      foot = `This icon is tied to the Q2's address on this Wi-Fi. Open Deck at ${home.local} and add it from there to have one that works on any Wi-Fi.`;
-    } else {
-      foot = `Deck moves to ${home.local} first, which works on any Wi-Fi the Q2 is on.`;
+      foot.unshift(`This icon is tied to the Q2's address on this Wi-Fi. Open Deck at ${home.local} and add it from there to have one that works on any Wi-Fi.`);
+    } else if (home.prefer !== 'tailnet') {
+      foot.unshift(`Deck moves to ${home.local} first, which works on any Wi-Fi the Q2 is on.`);
     }
   } else if (where === 'lan') {
-    foot = 'This address changes with the network, so an icon added here works on this Wi-Fi only.';
+    foot.unshift('This address changes with the network, so an icon added here works on this Wi-Fi only.');
   }
   if (home?.followsWifi) {
     const sw = h('input.switch', { type: 'checkbox', role: 'switch', id: 'wifiStart', 'aria-describedby': 'wifiStartNote' });
@@ -67,7 +122,7 @@ function homeGroup(home, reachable, redraw) {
   } else if (home) {
     rows.push(row('Start with Wi-Fi', 'Update Q2 Pod'));
   }
-  return group('Home Screen', rows, foot);
+  return group('Home Screen', rows, foot.join(' ') || null);
 }
 
 let askedToAdd = false; // #/settings?add=1 opens the steps once a page load

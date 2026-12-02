@@ -21,6 +21,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -52,6 +53,10 @@ type settings struct {
 	Host string `json:"host"`    // the .local name's first label (home.go): kept, so an icon finds it again
 	// Q2 Pod starts Deck when Wi-Fi connects (q2app's wifi=1, home.go), and Deck doesn't stop when idle.
 	WiFi bool `json:"start_with_wifi,omitempty"`
+	// Deck's address on the tailnet, once a page has reached it there (tailnet.go), and whether Deck
+	// opens there: "tailnet", or "" for the Wi-Fi's.
+	Tailnet string `json:"tailnet,omitempty"`
+	Prefer  string `json:"prefer,omitempty"`
 }
 
 // options are where things are: the card and /tmp on the Q2, folders of one's own on a computer.
@@ -78,6 +83,7 @@ type app struct {
 	mirror *screen.Mirror
 	mdns   *mdns.Responder // nil with -host off
 	boot   string          // this run's: tells the page the .local name is this Deck (home.go)
+	guess  guesses         // the Tailscale address as the Tailscale app's files have it (tailnet.go)
 	browse string
 	port   int
 	ln     net.Listener
@@ -89,6 +95,7 @@ type app struct {
 	cmdAt   time.Time // a command, last
 	streams int       // event streams open
 	addr    string    // ip:port, "" without Wi-Fi
+	link    string    // the page's address the Q2 shows: http://addr, or the tailnet's preferred
 	qrFor   string
 	qrHex   string
 	qrSize  int
@@ -312,16 +319,22 @@ func (a *app) run() {
 }
 
 // writeState is what the Q2 reads (addon.c's qr_open and poll_one): the page's address, PIN and QR
-// code, and whether to hold standby off.
+// code, and whether to hold standby off. Preferring Tailscale (tailnet.go), the code is the tailnet's
+// address, which a phone with Tailscale on reaches from anywhere.
 func (a *app) writeState() {
 	ip := q2.LocalIP()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.addr = ""
-	url := ""
+	a.addr, a.link = "", ""
+	url, shown, note := "", "", "Use a phone on the same Wi-Fi"
 	if ip != "" {
 		a.addr = fmt.Sprintf("%s:%d", ip, a.port)
-		url = "http://" + a.addr + "/?k=" + a.set.Key
+		a.link = "http://" + a.addr
+		if a.set.Prefer == "tailnet" && a.set.Tailnet != "" {
+			a.link, note = a.set.Tailnet, "Use a phone with Tailscale on"
+		}
+		url = a.link + "/?k=" + a.set.Key
+		_, shown, _ = strings.Cut(a.link, "://")
 	}
 	if url != a.qrFor {
 		a.qrFor, a.qrHex, a.qrSize = url, "", 0
@@ -333,6 +346,6 @@ func (a *app) writeState() {
 	if !a.cmdAt.IsZero() && time.Since(a.cmdAt) < holdFor {
 		hold = "1"
 	}
-	a.status.Write(map[string]string{"addr": a.addr, "pin": a.set.PIN, "qr": a.qrHex,
-		"qrsize": fmt.Sprint(a.qrSize), "note": "Use a phone on the same Wi-Fi", "hold": hold})
+	a.status.Write(map[string]string{"addr": shown, "pin": a.set.PIN, "qr": a.qrHex,
+		"qrsize": fmt.Sprint(a.qrSize), "note": note, "hold": hold})
 }

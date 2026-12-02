@@ -1,9 +1,10 @@
 // Deck on a Home Screen, against the simulator: a page opened at a Wi-Fi IP moves to the .local name
 // (signed in, its place kept), stays put when the name can't be reached or after Back, its manifest
 // signs an icon in, and Settings' Home Screen group, its Add to Home Screen button (as an iPhone, an
-// Android phone and a computer) and Start with Wi-Fi work. The browser goes
-// through two small proxies here, so the sandbox needs neither that IP nor mDNS: one sends every host
-// to the simulator, the other refuses the .local name.
+// Android phone and a computer), Start with Wi-Fi and Open Deck Through Tailscale work. The browser goes
+// through small proxies here, so the sandbox needs neither that IP, mDNS nor a tailnet: one sends every
+// host to the simulator (a tailnet IP, as Tailscale for Q2 Pod shares Deck without HTTPS, too), the
+// others refuse the .local name or the tailnet's address.
 //
 //   node web-test/home.mjs        (DECK_URL, DECK_KEY as for shots.mjs; the simulator's -host as
 //                                  DECK_HOST, q2deck-sim by default)
@@ -17,6 +18,8 @@ const DIR = '/tmp/deckdev/.deck';
 const KEY = process.env.DECK_KEY || JSON.parse(readFileSync(`${DIR}/config.json`, 'utf8')).web_key;
 const LOCAL = `${process.env.DECK_HOST || 'q2deck-sim'}.local:${BASE.port || 80}`;
 const WIFI = `192.168.77.1:${BASE.port || 80}`; // an address the QR code could hold
+const TAILNET = `100.101.102.103:${BASE.port || 80}`; // the Q2's on a tailnet, as Q2 Apps on Tailscale shares Deck
+const STATE = '/tmp/deckdev/q2-deck.state';
 
 // A forward proxy: every host to the simulator, those in refuse closed.
 function proxy(refuse = []) {
@@ -35,6 +38,7 @@ function proxy(refuse = []) {
 
 const through = await proxy();
 const refusing = await proxy([LOCAL]);
+const noTailnet = await proxy([TAILNET]);
 const browser = await chromium.launch({ executablePath, proxy: { server: 'per-context' } });
 const errors = [];
 let failed = 0;
@@ -195,9 +199,70 @@ await step("a computer's: a code to scan with the phone, then its own steps", as
   await ctx.close();
 }
 
+const home = async (page) => page.evaluate(() => fetch('/api/home').then((r) => r.json()));
+const config = () => JSON.parse(readFileSync(`${DIR}/config.json`, 'utf8'));
+
+{
+  const { ctx, page } = await context(through, { userAgent: UA.iphone });
+  await step('opened through Tailscale, Deck keeps the address', async () => {
+    await page.goto(`http://${TAILNET}/?k=${KEY}#/settings`);
+    await page.waitForFunction(() => /Anywhere, with Tailscale on/.test(document.body.innerText), null, { timeout: 6000 });
+    await page.waitForFunction(() => fetch('/api/home').then((r) => r.json()).then((h) => h.tailnetConfirmed), null, { timeout: 4000 });
+    assert.equal((await home(page)).tailnet, `http://${TAILNET}`);
+    assert.equal(config().tailnet, `http://${TAILNET}`);
+  });
+  await ctx.close();
+}
+
+{
+  const { ctx, page } = await context(through, { userAgent: UA.iphone });
+  await step('Settings: Open Deck Through Tailscale moves there, and the Q2’s code holds it', async () => {
+    await page.goto(`http://${LOCAL}/?k=${KEY}#/settings`);
+    const seg = page.locator('.prefer-row [role=radio]');
+    await seg.first().waitFor({ timeout: 6000 });
+    assert.deepEqual(await seg.evaluateAll((b) => b.map((x) => `${x.textContent}:${x.getAttribute('aria-checked')}`)), ['Wi-Fi:true', 'Tailscale:false']);
+    await page.click('.prefer-row [role=radio] >> text=Tailscale');
+    await page.waitForURL((u) => u.host === TAILNET, { timeout: 8000 });
+    assert.equal(new URL(page.url()).hash, '#/settings');
+    await page.waitForFunction(() => /Anywhere, with Tailscale on/.test(document.body.innerText), null, { timeout: 6000 });
+    assert.equal(config().prefer, 'tailnet');
+    const state = readFileSync(STATE, 'utf8');
+    assert.match(state, new RegExp(`^addr=${TAILNET.replace(/\./g, '\\.')}$`, 'm'));
+    assert.match(state, /^note=Use a phone with Tailscale on$/m);
+  });
+  await ctx.close();
+}
+
+{
+  const { ctx, page } = await context(through, { userAgent: UA.iphone });
+  await step('preferring Tailscale, a page at the Wi-Fi address goes to the tailnet’s', async () => {
+    await page.goto(`http://${WIFI}/?k=${KEY}#/albums`);
+    await page.waitForURL((u) => u.host === TAILNET, { timeout: 8000 });
+    assert.equal(new URL(page.url()).hash, '#/albums');
+  });
+  await ctx.close();
+}
+
+{
+  const { ctx, page } = await context(noTailnet, { userAgent: UA.iphone });
+  await step('…and with Tailscale off on the phone, to the .local name instead', async () => {
+    await page.goto(`http://${WIFI}/?k=${KEY}#/settings`);
+    await page.waitForURL((u) => u.host === LOCAL, { timeout: 10000 });
+    await page.click('.prefer-row [role=radio] >> text=Wi-Fi');
+    await page.waitForFunction(() => /Deck opens on Wi-Fi/.test(document.getElementById('toasts').textContent), null, { timeout: 4000 });
+    assert.equal(config().prefer, undefined);
+    assert.match(readFileSync(STATE, 'utf8'), /^note=Use a phone on the same Wi-Fi$/m);
+    await page.click('.prefer-row [role=radio] >> text=Tailscale');
+    await page.waitForFunction(() => /can’t reach the Q2 through Tailscale/.test(document.getElementById('toasts').textContent), null, { timeout: 6000 });
+    assert.equal(config().prefer, undefined);
+  });
+  await ctx.close();
+}
+
 await browser.close();
 through.server.close();
 refusing.server.close();
+noTailnet.server.close();
 const csp = errors.filter((e) => /Content Security Policy|CSP/i.test(e));
 if (errors.length) console.log(errors.join('\n'));
 if (csp.length) failed++;

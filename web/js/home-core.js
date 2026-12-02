@@ -31,6 +31,16 @@ export function shouldMove({ host, standalone, local, tried }) {
   return placeOf(host) === 'lan' && !standalone && !!local && !tried;
 }
 
+// Where a page in a browser tab moves, once looked at: to the tailnet's address when Deck prefers it
+// and this phone reaches it there; else from a Wi-Fi IP to the .local name when the phone reaches
+// that; else nowhere (null). An installed icon, and a tab that moved once already, stay.
+export function moveTarget({ place, standalone, tried, prefer, tailnetOk, localOk }) {
+  if (standalone || tried) return null;
+  if (prefer === 'tailnet' && tailnetOk && place !== 'tailnet') return 'tailnet';
+  if (place === 'lan' && localOk) return 'local';
+  return null;
+}
+
 // The address to move to: the sign-in one, the page's place in it kept.
 export function moveTo(url, hash) {
   if (!url) return null;

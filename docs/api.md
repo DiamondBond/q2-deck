@@ -21,7 +21,8 @@ Errors are `{"error":"<sentence for a person>"}` with a 4xx/5xx status.
   ```
 
   `local` and `url` are null until the name is Deck's (probed, no other device answering for it), and with `-host off`. `followsWifi`: the firmware starts card apps with Wi-Fi (the word `wifi` in `/tmp/q2-addon.caps`).
-- `POST /api/home` `{"startWithWifi": true}`: Start with Wi-Fi on or off; answers `{"ok": true, "startWithWifi": true, "followsWifi": true}`.
+  With Tailscale for Q2 Pod on the card, also `"tailscale"` (`none`, `installed`, or `sharing` with its Q2 Apps on Tailscale on), `"tailnet"` (Deck's address there, `https://q2-pod.tail1234.ts.net:8030` or `http://100.x.y.z:8030`: one a page has reached, else guessed from the Tailscale app's settings and search domain), `"tailnetConfirmed"`, `"tailnetUrl"` (its sign-in address) and `"prefer"` (`wifi` or `tailnet`).
+- `POST /api/home` with any of `{"startWithWifi": true}` (Start with Wi-Fi), `{"tailnet": "<origin>"}` (a Tailscale address a page reached Deck at, kept; 400 for one that isn't a ts.net name or 100.64/10 address on Deck's port) and `{"prefer": "tailnet"}` (409 until an address is kept) or `"wifi"`; answers `{"ok": true, …}` with the state. Preferring Tailscale, the Q2's code and address are the tailnet's.
 - `GET /api/home/qr`: an SVG QR code of the address that signs a phone in (the `.local` name's while it is answered, else the Q2's Wi-Fi address; with `?here=http` or `?here=https`, the address the request came to, a tailnet's). 404 with neither.
 - `GET /manifest.webmanifest`: with the cookie, its `start_url` is `/?k=<key>`, so an icon added from a signed-in page signs itself in. The page asks for it with `crossorigin="use-credentials"`; it is never cached.
 

@@ -32,11 +32,11 @@ func (a *app) device(req q2spot.Request) q2spot.Reply {
 		return q2spot.Fail(q2spot.Unsupported, "Update Deck on the card")
 	}
 	a.mu.Lock()
-	addr, pin := a.addr, a.set.PIN
+	link, pin := a.link, a.set.PIN
 	a.mu.Unlock()
 	open := q2spot.Row{Kind: "remote", Title: "Open on Your Phone",
-		Subtitle: "http://" + addr + " · PIN " + pin[:3] + " " + pin[3:]}
-	if addr == "" {
+		Subtitle: link + " · PIN " + pin[:3] + " " + pin[3:]}
+	if link == "" {
 		open.Subtitle = "Connect the Q2 to Wi-Fi first"
 	}
 	rows := []q2spot.Row{open}

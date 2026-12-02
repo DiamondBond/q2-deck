@@ -170,16 +170,35 @@ type homeJSON struct {
 	Boot          string  `json:"boot"`
 	StartWithWiFi bool    `json:"startWithWifi"`
 	FollowsWiFi   bool    `json:"followsWifi"` // the firmware starts card apps with Wi-Fi (caps: wifi)
+	// Tailscale (tailnet.go): "none", "installed" (not sharing apps' pages) or "sharing"; Deck's
+	// address there, reached by a page (confirmed) or guessed; its sign-in address; and the preference.
+	Tailscale        string  `json:"tailscale"`
+	Tailnet          *string `json:"tailnet"`
+	TailnetConfirmed bool    `json:"tailnetConfirmed"`
+	TailnetURL       *string `json:"tailnetUrl"`
+	Prefer           string  `json:"prefer"` // "wifi" or "tailnet"
 }
 
 func (w *web) homeState() homeJSON {
 	w.a.mu.Lock()
-	key, on := w.a.set.Key, w.a.set.WiFi
+	key, on, prefer := w.a.set.Key, w.a.set.WiFi, w.a.set.Prefer
 	w.a.mu.Unlock()
-	h := homeJSON{Boot: w.a.boot, StartWithWiFi: on, FollowsWiFi: w.a.bridge.Has("wifi")}
+	h := homeJSON{Boot: w.a.boot, StartWithWiFi: on, FollowsWiFi: w.a.bridge.Has("wifi"), Tailscale: "none", Prefer: "wifi"}
 	if addr := w.a.localAddr(); addr != "" {
 		url := "http://" + addr + "/?k=" + key
 		h.Local, h.URL = &addr, &url
+	}
+	if t := readTailscaleApp(w.a.opts.card); t.sharing {
+		h.Tailscale = "sharing"
+	} else if t.installed {
+		h.Tailscale = "installed"
+	}
+	if origin, confirmed := w.a.tailnet(); origin != "" {
+		url := origin + "/?k=" + key
+		h.Tailnet, h.TailnetConfirmed, h.TailnetURL = &origin, confirmed, &url
+	}
+	if prefer == "tailnet" {
+		h.Prefer = "tailnet"
 	}
 	return h
 }
@@ -188,34 +207,71 @@ func (w *web) home(rw http.ResponseWriter, r *http.Request) {
 	reply(rw, http.StatusOK, w.homeState())
 }
 
-// setHome takes {"startWithWifi": bool}.
+// setHome takes any of {"startWithWifi": bool}, {"tailnet": origin}, a Tailscale address a page has
+// reached Deck at, and {"prefer": "wifi" | "tailnet"}, which needs that address; it answers the state.
 func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
 	var body struct {
-		StartWithWiFi *bool `json:"startWithWifi"`
+		StartWithWiFi *bool   `json:"startWithWifi"`
+		Tailnet       *string `json:"tailnet"`
+		Prefer        *string `json:"prefer"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1024)).Decode(&body); err != nil || body.StartWithWiFi == nil {
-		refuse(rw, http.StatusBadRequest, "startWithWifi is true or false")
+	err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 2048)).Decode(&body)
+	switch {
+	case err != nil || (body.StartWithWiFi == nil && body.Tailnet == nil && body.Prefer == nil):
+		refuse(rw, http.StatusBadRequest, "startWithWifi, tailnet or prefer")
+		return
+	case body.Prefer != nil && *body.Prefer != "wifi" && *body.Prefer != "tailnet":
+		refuse(rw, http.StatusBadRequest, "prefer is wifi or tailnet")
 		return
 	}
-	if err := w.a.setWiFi(*body.StartWithWiFi); err != nil {
-		refuse(rw, http.StatusInternalServerError, "The card couldn't be written")
+	if body.Tailnet != nil && !w.a.keepTailnet(*body.Tailnet) {
+		refuse(rw, http.StatusBadRequest, "That isn't Deck's address on a tailnet")
 		return
 	}
-	h := w.homeState()
-	reply(rw, http.StatusOK, map[string]any{"ok": true, "startWithWifi": h.StartWithWiFi, "followsWifi": h.FollowsWiFi})
+	if body.Prefer != nil {
+		w.a.mu.Lock()
+		ok := *body.Prefer == "wifi" || w.a.set.Tailnet != ""
+		if ok {
+			w.a.set.Prefer = strings.TrimPrefix(*body.Prefer, "wifi") // "" for Wi-Fi, as config.json leaves it
+		}
+		s := w.a.set
+		w.a.mu.Unlock()
+		if !ok {
+			refuse(rw, http.StatusConflict, "No page has reached Deck through Tailscale yet")
+			return
+		}
+		if err := saveSettings(w.a.opts.dir, s); err != nil {
+			refuse(rw, http.StatusInternalServerError, "The card couldn't be written")
+			return
+		}
+		w.a.writeState() // the Q2's code: the address now preferred
+	}
+	if body.StartWithWiFi != nil {
+		if err := w.a.setWiFi(*body.StartWithWiFi); err != nil {
+			refuse(rw, http.StatusInternalServerError, "The card couldn't be written")
+			return
+		}
+	}
+	reply(rw, http.StatusOK, struct {
+		OK bool `json:"ok"`
+		homeJSON
+	}{true, w.homeState()})
 }
 
 // homeQR is a QR code, in SVG, of the address that signs a phone in, for Settings on a computer:
-// at the .local name while it is answered, else at the Q2's Wi-Fi address; with ?here=http or https,
-// at the address the page itself is at (a tailnet's, which the phone reaches the same way).
+// the tailnet's when Deck prefers it, else the .local name's while it is answered, else the Q2's
+// Wi-Fi address; with ?here=http or https, the address the page itself is at (a tailnet's, which the
+// phone reaches the same way).
 func (w *web) homeQR(rw http.ResponseWriter, r *http.Request) {
 	w.a.mu.Lock()
-	key, addr := w.a.set.Key, w.a.addr
+	key, addr, prefer, tailnet := w.a.set.Key, w.a.addr, w.a.set.Prefer, w.a.set.Tailnet
 	w.a.mu.Unlock()
 	var base string
 	switch here := r.URL.Query().Get("here"); {
 	case here == "http" || here == "https":
 		base = here + "://" + r.Host
+	case prefer == "tailnet" && tailnet != "":
+		base = tailnet
 	case w.a.localAddr() != "":
 		base = "http://" + w.a.localAddr()
 	case addr != "":
@@ -277,10 +333,14 @@ func (w *web) manifest(rw http.ResponseWriter, r *http.Request) {
 	rw.Write(b.Bytes())
 }
 
-// csp is the page's policy: its own origin, and the .local name's for the page's look there.
+// csp is the page's policy: its own origin, and the .local name's and the tailnet's for the page's
+// look there.
 func (w *web) csp() string {
 	connect := "'self'"
 	if o := w.a.localOrigin(); o != "" {
+		connect += " " + o
+	}
+	if o, _ := w.a.tailnet(); o != "" {
 		connect += " " + o
 	}
 	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
