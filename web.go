@@ -19,7 +19,8 @@ import (
 
 const (
 	cookieName = "q2deck"
-	csp        = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
+	// media-src: Lock Screen Controls' silence, made in the page (web/js/lockscreen.js).
+	csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; " +
 		"connect-src 'self'; manifest-src 'self'; font-src 'self'; worker-src 'self'; frame-src 'self'; " +
 		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )

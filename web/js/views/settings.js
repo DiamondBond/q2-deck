@@ -9,12 +9,36 @@ import { accentName } from '../accent-core.js';
 import { q2Accent, followingAccent, followAccent } from '../accent.js';
 import { page } from './common.js';
 import { eq } from './eq.js';
+import { lockScreen, lockScreenSupported } from '../lockscreen.js';
 
 const OUTPUTS = { jack: 'Headphones', bluetooth: 'Bluetooth', usb: 'USB', airplay: 'AirPlay' };
 
 function group(title, rows, foot) {
   return h('section.group', null, title ? h('h2.group-title', null, title) : null, h('div.group-box', null, rows), foot ? h('p.group-foot', null, foot) : null);
 }
+// Lock Screen Controls: the switch, and what they're doing now.
+const LOCK_NOTE = {
+  off: 'Shows the Q2’s song on this phone’s lock screen and in Control Center, with play, pause and skip.',
+  armed: 'Tap anywhere in Deck to start them.',
+  on: 'On: lock this phone to see them.',
+  stopped: 'Stopped while the Q2 was idle or other audio played. Tap anywhere in Deck to start them again.',
+};
+function lockScreenGroup() {
+  if (!lockScreenSupported()) return null;
+  const sw = h('input.switch', { type: 'checkbox', role: 'switch', id: 'lockScreen', 'aria-describedby': 'lockScreenNote' });
+  sw.checked = lockScreen.wanted;
+  sw.addEventListener('change', () => lockScreen.set(sw.checked));
+  const note = h('span.group-note', { id: 'lockScreenNote' }, LOCK_NOTE[lockScreen.status] || LOCK_NOTE.off);
+  const off = lockScreen.onChange((s) => {
+    if (!note.isConnected) return off();
+    note.textContent = LOCK_NOTE[s] || LOCK_NOTE.off;
+    sw.checked = lockScreen.wanted;
+  });
+  return group('Lock Screen', [
+    h('label.group-row.switch-row', { for: 'lockScreen' }, h('span.grow', null, h('span.group-label', null, 'Lock Screen Controls'), note), sw),
+  ], 'Experimental. A web page gets lock screen controls only while it plays sound, so Deck plays silence on this phone while they’re on: other audio here stops, it uses some battery, and they go after 15 minutes with the Q2 paused.');
+}
+
 const row = (label, value, extra) => h('div.group-row', null, h('span.grow', null, label), value != null ? h('span.group-value', null, value) : null, extra || null);
 
 export function settingsView() {
@@ -75,6 +99,7 @@ export function settingsView() {
         s?.output ? row('Output', OUTPUTS[s.output] || s.output) : null,
         eq.installed ? h('a.group-row.group-btn', { href: '#/eq' }, icon('eq'), h('span.grow', null, 'EQ'), icon('forward', 'chev')) : null,
       ], player.canPlay ? null : 'This Q2 Pod has no player interface yet, so Deck can browse the card but not play. Update Q2 Pod to play from here.'),
+      player.canPlay ? lockScreenGroup() : null,
       group('Library', [
         row('Songs', number(lib.tracks.length)),
         row('Albums', number(lib.albums.length)),

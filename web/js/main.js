@@ -4,6 +4,7 @@
 import { $, h, icon, phone, desktop } from './dom.js';
 import { initSignin } from './signin.js';
 import { player, startPlayer, toggle, next, prev, seekBy, setVolume } from './player.js';
+import { initLockScreen } from './lockscreen.js';
 import { lib, loadLibrary, getInfo } from './library.js';
 import { startRouter, router, rememberScroll, scrollFor, go, link } from './router.js';
 import { initPlayerUI, openNP, closeNP, isNpOpen, togglePane } from './playerui.js';
@@ -280,6 +281,7 @@ async function start() {
     }
   });
   startPlayer();
+  initLockScreen();
 
   let libVersion = lib.version;
   lib.onChange(() => {
