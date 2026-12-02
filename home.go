@@ -58,7 +58,9 @@ func (a *app) newResponder() *mdns.Responder {
 			a.mu.Lock()
 			a.set.Host = h
 			a.mu.Unlock()
-			a.persist()
+			if err := a.persist(); err != nil {
+				fmt.Fprintf(os.Stderr, "q2-deck: config.json: %v\n", err)
+			}
 		},
 		Logf: func(format string, args ...any) { fmt.Fprintf(os.Stderr, "q2-deck: "+format+"\n", args...) },
 	}

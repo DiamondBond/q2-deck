@@ -166,7 +166,7 @@ func tailnetGuess(card string, port int) []string {
 // resolv.conf while it is.
 func tailnetConnected() bool { return tailnetSuffix() != "" }
 
-// guesses keeps tailnetGuess for half a minute: every request of a page asks for it.
+// guesses keeps tailnetGuess for half a minute: /api/home asks for it.
 type guesses struct {
 	mu   sync.Mutex
 	at   time.Time
