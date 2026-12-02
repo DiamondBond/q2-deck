@@ -1,4 +1,4 @@
-// Settings: the theme, the Q2's connection, the library and Deck's version.
+// Settings: the theme, the Q2's connection, the Home Screen, the library and Deck's version.
 
 import { $, h, icon } from '../dom.js';
 import { lib, rescan, getInfo } from '../library.js';
@@ -9,6 +9,10 @@ import { accentName } from '../accent-core.js';
 import { q2Accent, followingAccent, followAccent } from '../accent.js';
 import { page } from './common.js';
 import { eq } from './eq.js';
+import { homeState, setStartWithWifi, setPrefer, localReachable, tailnetReachable, goTo, place, standalone, onInstallChange } from '../home.js';
+import { addToHomeScreen, openAddSheet, addLabel, device } from './addhome.js';
+import { hotspotButton, hotspotReady, openHotspotGuide } from './hotspot.js';
+import { isPhone } from '../home-core.js';
 
 const OUTPUTS = { jack: 'Headphones', bluetooth: 'Bluetooth', usb: 'USB', airplay: 'AirPlay' };
 
@@ -17,10 +21,131 @@ function group(title, rows, foot) {
 }
 const row = (label, value, extra) => h('div.group-row', null, h('span.grow', null, label), value != null ? h('span.group-value', null, value) : null, extra || null);
 
-export function settingsView() {
+const WORKS = {
+  local: 'Any Wi-Fi the Q2 is on',
+  tailnet: 'Anywhere, with Tailscale on',
+  lan: 'This Wi-Fi only',
+  localhost: 'This computer',
+};
+
+const hostOf = (origin) => origin?.replace(/^https?:\/\//, '');
+
+// What Use Tailscale needs, or does, said plainly: on is one switch; Deck turns the Tailscale app's
+// sharing on itself, and the note says what is left (a restart of Tailscale, Tailscale on this phone).
+function tailscaleNote(home, reached) {
+  const where = place();
+  if (home.prefer !== 'tailnet') return 'Open Deck from anywhere your phone has Tailscale on.';
+  if (where === 'tailnet' || reached) return 'On: Deck opens wherever this phone has Tailscale on. The Q2’s code goes there too.';
+  if (home.tailscale === 'restart') return 'Almost: Tailscale on the Q2 takes it when it next starts. Turn the Q2’s Wi-Fi off for 10 seconds, then on.';
+  if (!home.tailscaleConnected) return 'Tailscale on the Q2 isn’t connected: open System settings → Network → Tailscale on the Q2 and sign in.';
+  if (!home.tailnetTry?.length) return 'Waiting for Tailscale on the Q2 to share Deck.';
+  return 'This phone can’t reach the Q2 through Tailscale: turn Tailscale on here, signed in to the same account as the Q2.';
+}
+
+async function useTailscale(on, redraw) {
+  try {
+    await setPrefer(on ? 'tailnet' : 'wifi');
+    if (on && place() !== 'tailnet' && (await tailnetReachable({ again: true })) && !standalone()) {
+      goTo('tailnet', '#/settings'); // there, to add it to the Home Screen
+      return;
+    }
+  } catch (error) {
+    toast(error.message, 'warn');
+  }
+  redraw();
+}
+
+// The Home Screen: the button that adds Deck, where this address works, Use Tailscale, and Start
+// with Wi-Fi.
+function homeGroup(home, reachable, reached, redraw) {
+  const where = place();
+  const installed = standalone();
+  const rows = [installed
+    ? row('On Your Home Screen', h('span.status-val', null, h('span.dot.ok'), 'Yes'))
+    : h('button.group-row.group-btn.add-btn', { type: 'button', onclick: addToHomeScreen },
+      icon('add-square'), h('span.grow', null, addLabel()), icon('forward', 'chev')),
+  row('Works On', WORKS[where] || location.host)];
+  const foot = [];
+
+  if (home && (home.tailscale !== 'none' || home.prefer === 'tailnet')) {
+    const sw = h('input.switch', { type: 'checkbox', role: 'switch', id: 'useTailscale', 'aria-describedby': 'useTailscaleNote' });
+    sw.checked = home.prefer === 'tailnet';
+    sw.addEventListener('change', () => { sw.disabled = true; useTailscale(sw.checked, redraw); });
+    rows.push(h('label.group-row.switch-row', { for: 'useTailscale' },
+      h('span.grow', null, h('span.group-label', null, 'Use Tailscale'),
+        h('span.group-note', { id: 'useTailscaleNote' }, tailscaleNote(home, reached))), sw));
+    if (home.prefer === 'tailnet' && where !== 'tailnet' && installed && reached) {
+      rows.push(h('a.group-row.group-btn', { href: home.tailnetUrl }, icon('device'),
+        h('span.grow', null, 'Open at ', h('b', null, hostOf(home.tailnet))), icon('forward', 'chev')));
+      foot.push('This icon opens on Wi-Fi. Open Deck through Tailscale and add it again for one that works anywhere.');
+    }
+  }
+
+  if (where === 'tailnet' && location.protocol === 'http:') {
+    foot.push('An icon added at this plain address opens only while the Q2 can be reached, so it can’t bring up the hotspot card. Turn on HTTPS for your tailnet (Tailscale’s admin console → DNS → HTTPS Certificates): Deck moves to its secure address, and an icon added there opens anywhere.');
+  }
+  if (where === 'lan' && home?.local && reachable) {
+    if (installed) {
+      rows.push(h('a.group-row.group-btn', { href: home.url }, icon('device'),
+        h('span.grow', null, 'Open at ', h('b', null, home.local)), icon('forward', 'chev')));
+      foot.unshift(`This icon is tied to the Q2's address on this Wi-Fi. Open Deck at ${home.local} and add it from there to have one that works on any Wi-Fi.`);
+    } else if (home.prefer !== 'tailnet') {
+      foot.unshift(`Deck moves to ${home.local} first, which works on any Wi-Fi the Q2 is on.`);
+    }
+  } else if (where === 'lan') {
+    foot.unshift('This address changes with the network, so an icon added here works on this Wi-Fi only.');
+  }
+  if (home?.followsWifi) {
+    const sw = h('input.switch', { type: 'checkbox', role: 'switch', id: 'wifiStart', 'aria-describedby': 'wifiStartNote' });
+    sw.checked = !!home.startWithWifi;
+    sw.addEventListener('change', async () => {
+      sw.disabled = true;
+      try {
+        await setStartWithWifi(sw.checked);
+        toast(sw.checked ? 'Deck starts when the Q2 joins Wi-Fi' : 'Deck starts from the Q2’s Apps', 'ok');
+      } catch (error) {
+        sw.checked = !sw.checked;
+        toast(error.message, 'warn');
+      }
+      redraw();
+    });
+    rows.push(h('label.group-row.switch-row', { for: 'wifiStart' },
+      h('span.grow', null, h('span.group-label', null, 'Start with Wi-Fi'),
+        h('span.group-note', { id: 'wifiStartNote' }, 'The icon finds Deck without opening it on the Q2. Deck stays on while Wi-Fi is.')), sw));
+  } else if (home) {
+    rows.push(row('Start with Wi-Fi', 'Update Q2 Pod'));
+  }
+  return group('Home Screen', rows, foot.join(' ') || null);
+}
+
+// Away from Wi-Fi, on a phone: the hotspot button (iPhone, iPad) and whether the Q2 looks for Wi-Fi.
+function awayGroup(home, redraw) {
+  if (!isPhone(device())) return null;
+  const ios = hotspotButton();
+  const rows = [];
+  if (ios) {
+    rows.push(h('button.group-row.group-btn.hotspot-btn', { type: 'button', onclick: () => openHotspotGuide().then((d) => d.addEventListener('close', redraw)) },
+      icon('hotspot'), h('span.grow', null, 'Hotspot Button'), h('span.group-value', null, hotspotReady() ? 'Ready' : 'Set Up'), icon('forward', 'chev')));
+  }
+  if (home && home.smartWifi !== null && home.smartWifi !== undefined) {
+    rows.push(row('Smart Wi-Fi on the Q2', home.smartWifi ? h('span.status-val', null, h('span.dot', { class: 'wait' }), 'On') : 'Off'));
+  }
+  const foot = [ios
+    ? 'When Deck can’t find the Q2, Turn On Hotspot turns on your iPhone’s hotspot, and the Q2 joins it in a few seconds.'
+    : 'When Deck can’t find the Q2, turn on your phone’s hotspot: the Q2 joins it in a few seconds, once it has joined it before.'];
+  if (home?.smartWifi) foot.push('Turn Smart Wi-Fi off on the Q2 (System settings → Power): while it’s on, the Q2 stops looking for Wi-Fi.');
+  return group('Away From Wi-Fi', rows, foot.join(' '));
+}
+
+let askedToAdd = false; // #/settings?add=1 opens the steps once a page load
+
+export function settingsView(route) {
   const p = page({ title: 'Settings', back: null });
   const body = h('div.page-body.settings');
   p.el.append(body);
+  let home = null;
+  let reachable = false;
+  let reached = false; // this phone reaches Deck through Tailscale
 
   let shownAccent;
   const draw = () => {
@@ -75,6 +200,12 @@ export function settingsView() {
         s?.output ? row('Output', OUTPUTS[s.output] || s.output) : null,
         eq.installed ? h('a.group-row.group-btn', { href: '#/eq' }, icon('eq'), h('span.grow', null, 'EQ'), icon('forward', 'chev')) : null,
       ], player.canPlay ? null : 'This Q2 Pod has no player interface yet, so Deck can browse the card but not play. Update Q2 Pod to play from here.'),
+      homeGroup(home, reachable, reached, () => homeState().then(async (state) => {
+        home = state;
+        reached = state.prefer === 'tailnet' && await tailnetReachable();
+        draw();
+      })),
+      awayGroup(home, draw),
       group('Library', [
         row('Songs', number(lib.tracks.length)),
         row('Albums', number(lib.albums.length)),
@@ -89,6 +220,17 @@ export function settingsView() {
     );
   };
   draw();
+  if (route?.query?.add === '1' && !askedToAdd && !standalone()) {
+    askedToAdd = true;
+    requestAnimationFrame(() => openAddSheet());
+  }
+  const offInstall = onInstallChange(draw);
+  homeState({ fresh: true }).then(async (state) => {
+    home = state;
+    draw();
+    if (place() === 'lan' && state.local && (reachable = await localReachable())) draw();
+    if (state.prefer === 'tailnet' && place() !== 'tailnet' && (reached = await tailnetReachable())) draw();
+  }).catch(() => { /* the group shows what it can */ });
   const off = player.subscribe(() => {
     // Only what can change while it's open: the status line.
     const val = body.querySelector('.status-val');
@@ -99,5 +241,5 @@ export function settingsView() {
     if (val.lastChild.textContent !== text || shownAccent !== q2Accent()) draw();
   });
   const offLib = lib.onChange(draw);
-  return { el: p.el, destroy: () => { off(); offLib(); }, onInfo: draw };
+  return { el: p.el, destroy: () => { off(); offLib(); offInstall(); }, onInfo: draw };
 }

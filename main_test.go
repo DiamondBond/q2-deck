@@ -95,8 +95,8 @@ func signedIn(a *app) *http.Cookie { return &http.Cookie{Name: cookieName, Value
 
 func TestSignIn(t *testing.T) {
 	a, h := testApp(t, false)
-	if b := loadSettings(a.opts.dir); b != a.set {
-		t.Fatal("key and PIN not kept")
+	if b := loadSettings(a.opts.dir, "another"); b != a.set || b.Host != "q2deck" {
+		t.Fatalf("key, PIN and name not kept: %+v", b)
 	}
 	if rw := do(h, "GET", "/?k=WRONGKEY2345", "", nil, false); rw.Code != 302 || cookie(rw) != nil {
 		t.Fatalf("wrong key: %d", rw.Code)
@@ -130,7 +130,8 @@ func TestSignIn(t *testing.T) {
 		t.Fatalf("locked: %d", rw.Code)
 	}
 	rw = do(h, "GET", "/", "", nil, false)
-	if rw.Code != 200 || rw.Header().Get("Content-Security-Policy") != csp || rw.Header().Get("Cache-Control") != "no-cache" {
+	if p := rw.Header().Get("Content-Security-Policy"); rw.Code != 200 || !strings.Contains(p, "connect-src 'self' http://*:") ||
+		!strings.HasPrefix(p, "default-src 'none'; script-src 'self';") || rw.Header().Get("Cache-Control") != "no-cache" {
 		t.Fatalf("page: %d %v", rw.Code, rw.Header())
 	}
 }

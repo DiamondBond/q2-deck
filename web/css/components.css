@@ -288,6 +288,50 @@
 .dlg { max-height: calc(100vh - 32px); overflow-y: auto; }
 .dlg-buttons { display: flex; justify-content: flex-end; margin-top: 20px; }
 
+/* ---------- Adding Deck to a Home Screen ---------- */
+
+.add-steps { list-style: none; display: grid; gap: 16px; margin: 6px 0 0; padding: 0; counter-reset: step; }
+.add-steps li { counter-increment: step; display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: center; font-size: 15.5px; line-height: 1.35; }
+.add-icon { position: relative; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--fill); color: var(--text); }
+.add-icon .i { width: 24px; height: 24px; }
+.add-icon::before {
+  content: counter(step);
+  position: absolute; top: -6px; left: -6px;
+  width: 19px; height: 19px; border-radius: 50%;
+  background: var(--accent-fill); color: var(--on-accent);
+  font: 700 11px/19px var(--font); text-align: center;
+}
+.add-text b { font-weight: 650; }
+.add-note { margin-top: 18px; font-size: 13.5px; line-height: 1.4; color: var(--muted); }
+.add-qr { margin: 0 auto 4px; width: 212px; text-align: center; }
+.add-qr img { display: block; width: 212px; height: 212px; border-radius: 12px; background: #fff; image-rendering: pixelated; }
+.add-qr figcaption { margin: 10px -50px 0; font-size: 13.5px; line-height: 1.4; color: var(--muted); text-wrap: balance; }
+.add-dlg .keys-sub { margin-top: 22px; }
+.add-dlg .dlg-buttons { gap: 8px; }
+
+.add-lead { font-size: 15.5px; line-height: 1.4; margin-bottom: 14px; }
+.hotspot-dlg .dlg-buttons .btn, .lost .btn { text-decoration: none; }
+
+/* ---------- The Q2 out of reach, on a phone: the hotspot ---------- */
+
+.lost {
+  position: fixed; z-index: 59;
+  top: calc(58px + var(--safe-t)); left: 12px; right: 12px;
+  max-width: 440px; margin: 0 auto;
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 14px 14px 12px 16px;
+  border-radius: 16px;
+  background: var(--raised); color: var(--text);
+  box-shadow: var(--shadow-menu);
+  animation: rise var(--t) var(--ease);
+}
+body.lost-open .banner:not(.ok) { display: none; }
+.lost-text { display: flex; flex-direction: column; gap: 3px; font-size: 14.5px; line-height: 1.35; color: var(--muted); }
+.lost-text b { color: var(--text); font-size: 16px; font-weight: 650; }
+.lost-buttons { display: flex; align-items: center; gap: 8px; }
+.lost-buttons .btn { flex: 1; }
+.lost-buttons .btn .i { width: 18px; height: 18px; }
+
 /* ---------- Signing in ---------- */
 
 .pin {

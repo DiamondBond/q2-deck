@@ -28,6 +28,17 @@ go run . -sim -card ~/Music -dir /tmp/deckdev/.deck -tmp /tmp/deckdev -port 8030
 - The simulator starts paused on the album in the middle of the library. It never stops by itself
   (`-idle 15m` to try the idle stop).
 - Without `-sim` (and no firmware writing `-tmp`), `player` is false and the page browses only.
+- The simulator answers mDNS as `q2deck-sim.local` (not the Q2's `q2deck`, which it would take from a Q2 on
+  the same network); `-host <name>` for another, `-host off` for none. A page opened at the computer's LAN
+  IP moves there, as on a phone. Its caps include `wifi` and `switch`, so Start with Wi-Fi shows; with no
+  `q2app` in `-dir` it is kept in `config.json` only.
+- Q2 Pod's settings are `-tmp`'s `config.ini` with `-sim` (`/mnt/data/config.ini` on the Q2): `[Q2POD]` then
+  `SMARTWIFI=1` shows Settings' Smart Wi-Fi warning. `-tmp`'s `resolv.conf` stands for the Q2's: a line
+  `search tail1234.ts.net # q2-tailscale` is a Tailscale app signed in and connected.
+- `node web-test/home.mjs` checks the move to the `.local` name, the manifest's `start_url`, Settings'
+  Home Screen group and Start with Wi-Fi, through two proxies it starts, so neither a LAN IP nor mDNS is
+  needed. On `localhost` the page registers its service worker (as on a tailnet's HTTPS address), so
+  stopping the simulator under an open page shows the kept page and its banner.
 - With `-sim`, Mixes answer from a stand-in for Mixtape (`internal/sim/mixtape.go`): songs of the
   `-card` folder at random, and **Save as Playlist** writes the `.m3u` into its `_explaylist_data`.
   Without `-sim`, Deck runs the folder's `.mixtape/q2-mixtape`, as on the Q2.

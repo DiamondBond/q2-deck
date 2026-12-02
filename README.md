@@ -16,13 +16,34 @@ Open **Deck** on the Q2: it shows a QR code. Scan it with a phone on the same Wi
 
 The first time, Deck reads the card's songs: their tags, length and format, and whether they hold a cover. That takes a while on a big card, and the Q2 shows how far it has got; after that, each start shows the library at once and reads only the songs that changed. A rescan from the page looks again after you copy music to the card.
 
-The Q2 stays awake for two minutes after the phone last played, paused or turned something, and Deck turns itself off after 15 minutes with no page open.
+The Q2 stays awake for two minutes after the phone last played, paused or turned something, and Deck turns itself off after 15 minutes with no page open (unless it starts with Wi-Fi, below).
 
 | Q2's row | Says |
 | --- | --- |
 | Open on Your Phone | The address and PIN; shows the QR code |
+| Start with Wi-Fi | Q2 Pod starts Deck as the Q2 joins Wi-Fi (on a Q2 Pod that can) |
 | Library | How many songs and albums, or how far reading the card has got |
 | No player control | This Q2 Pod can't take the phone's commands: update it |
+
+### On your Home Screen
+
+The QR code holds the Q2's address on this Wi-Fi, which the next network changes. So Deck also answers at **q2deck.local:8030**, on whatever Wi-Fi the Q2 joins, and the page opened from the code moves there by itself when the phone reaches it. An icon added from there opens Deck, signed in, on any Wi-Fi the phone shares with the Q2: home, work, or the phone's own hotspot.
+
+**Settings → Home Screen → Add to Home Screen** does it. It goes to q2deck.local first if the page isn't there yet, then shows the browser's own Install where there is one (Chrome and Edge, on a secure address such as Tailscale's HTTPS), or else the steps for that phone and browser: Safari on an iPhone or iPad (⋯, Share, Add to Home Screen, Add, as iOS 26 has it), Chrome, Samsung Internet and Firefox on Android, and other browsers on iOS. On a computer it shows a code to scan with the phone, which opens Deck there, signed in, and the computer's own steps. The group also says where the address in use works.
+
+Turn on **Start with Wi-Fi** (on the Q2's Deck page, or in Settings) and Q2 Pod starts Deck whenever the Q2 joins Wi-Fi, so the icon finds it with no visit to Library → Apps. Deck then stays on while Wi-Fi is, rather than stopping when unused; with **Smart Wi-Fi** on (System settings → Power), Wi-Fi itself still goes off after 5 minutes with nothing using it, and Deck with it.
+
+- The name is `.local`, which iOS, macOS, Windows and current Android look up on the Wi-Fi itself (multicast DNS). An Android phone sharing its own hotspot looks up nothing there, nor does an older Android or a network that blocks multicast: the page then stays at the code's address, which works as before.
+- Another device already called q2deck makes Deck take q2deck-2, and keep it (`.deck/config.json`'s `host`).
+- An icon added at the code's address keeps that address: Settings says so, and has the link to add one from q2deck.local instead.
+
+**Away from Wi-Fi with the Q2**, it joins your phone's hotspot, once it has joined it before. On a phone, when Deck can't reach the Q2, a card comes up by itself: it looks for a Tailscale tunnel to the Q2 first, goes through it if one answers, and otherwise says there's none and offers what brings it back: on an iPhone, **Turn On Hotspot**, which runs a shortcut you make once (the card's **Set Up Hotspot**, or **Settings → Away From Wi-Fi → Hotspot Button**, walks through it: Shortcuts' **Set Personal Hotspot**, named `Deck Hotspot`). The Q2 keeps that it's made, so a page at any of its addresses, or a new icon, has the button too. Then Deck looks for the Q2 every second and a half for two minutes, and is back as soon as it has joined. An icon on Tailscale's HTTPS address opens even with the Q2 out of reach, with the card up at once; one on a plain address can't open then, and Settings says so. With **Smart Wi-Fi** on (System settings → Power), the Q2 stops looking for Wi-Fi after 5 minutes unused, so Settings says to turn it off. A web page can't turn a hotspot on by itself; a shortcut can, and a page can run one.
+
+**Away from any Wi-Fi the phone shares**, [Tailscale for Q2 Pod](https://github.com/js-surya/q2-tailscale) with **Q2 Apps on Tailscale** on puts Deck at the Q2's Tailscale address, which works from anywhere your phone has Tailscale on. With its **Use HTTPS**, that address is secure, so an icon added there opens Deck even with the Q2 out of reach, says so, and reconnects once it's back.
+
+**Settings → Home Screen → Use Tailscale** makes that the address Deck opens at: the Q2's code holds it, a page opened elsewhere moves there when the phone reaches it, and Add to Home Screen adds it from there. A phone with Tailscale off still gets q2deck.local. It's one switch: with Q2 Apps on Tailscale off, it turns that on (with Use HTTPS) in the Tailscale app's settings on the card, which the app takes when it next starts; the note under the switch says when that's still to come, or when the phone needs Tailscale on. Deck works the address out from the Tailscale app's settings and its search domain (and tries the short names MagicDNS gives it, `q2-pod`, `q2-pod-1`…), or from a page opened at it, and the Q2's code moves there once a phone has reached Deck there. With it on, a page that loses the Q2 at the Wi-Fi or `.local` address looks for it through Tailscale every few seconds and goes there as soon as it answers. Off is the default.
+
+If Deck says it can't find the Q2 away from home: Tailscale has to be on and connected on both the phone and the Q2 (System settings → Network → Tailscale on the Q2), and Use Tailscale's note says which is missing. Open Deck once on home Wi-Fi with the phone's Tailscale on so it learns the address, then add the icon from there.
 
 ### What plays
 
@@ -62,7 +83,7 @@ The page talks to Deck over a plain HTTP and JSON API, described in [docs/api.md
 
 The EQ reads and writes the card as EQ Studio does: its presets are EQ Studio's `.eq-studio/presets.json.gz`, and those saved go to `EQ/`.
 
-On the card: `.deck/config.json` holds the code's key and the PIN, made the first time and kept, so a phone signed in once stays signed in (delete the file for new ones). `.deck/library.cache` is what Deck read from each song, and `.deck/art/` the small covers; both may be deleted at any time and are made again.
+On the card: `.deck/config.json` holds the code's key and the PIN, made the first time and kept, so a phone signed in once stays signed in (delete the file for new ones), the `.local` name (`host`) and Start with Wi-Fi (`start_with_wifi`, which Deck also writes into its `q2app` as `wifi=1`). `.deck/library.cache` is what Deck read from each song, and `.deck/art/` the small covers; both may be deleted at any time and are made again.
 
 ## Building
 

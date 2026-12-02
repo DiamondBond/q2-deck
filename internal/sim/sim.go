@@ -35,7 +35,7 @@ type Library interface {
 }
 
 // Caps are the words the simulator's firmware lists.
-const Caps = "playlist progress pages window library sections art urls sort field more fav fieldtext wake eq screen volume playkept player input"
+const Caps = "playlist progress pages window library sections art urls sort field more fav fieldtext wake eq screen volume playkept player input switch wifi"
 
 const defaultMs = 180000 // a song whose length isn't known
 

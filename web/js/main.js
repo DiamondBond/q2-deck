@@ -19,6 +19,8 @@ import { settingsView } from './views/settings.js';
 import { setAccent } from './accent.js';
 import { q2View } from './views/q2.js';
 import { eqView, checkEQ } from './views/eq.js';
+import { moveHome, keepOffline, learnTailnet } from './home.js';
+import { initLost } from './views/hotspot.js';
 
 const VIEWS = {
   mixes, mixPick, mix,
@@ -252,16 +254,20 @@ async function start() {
   document.addEventListener('keydown', onKey);
   const eqChecked = checkEQ(); // known before the first page, which may be EQ's
 
+  keepOffline();
   // Asks for the PIN first, when it's needed: nothing else goes until it's in.
   try {
     player.info = await getInfo();
     lastLibState = player.info?.library?.state ?? null;
+    learnTailnet(); // opened through Tailscale: Deck keeps the address
+    moveHome(); // to q2deck.local, from the QR code's IP, when the phone reaches it there (or the tailnet's)
   } catch {
     // The banner says the Q2 is out of reach; the events reconnect when it's back.
   }
   findMixtape();
   player.onLibrary(onLibraryEvent);
   player.subscribe(connectionBanner);
+  initLost(); // on a phone, the Q2 out of reach: the hotspot
   // A page that shows what /api/info says (the Q2 page, Settings) hears when it changes.
   let infoSeen = player.info;
   player.subscribe(() => {
