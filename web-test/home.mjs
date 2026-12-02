@@ -43,7 +43,8 @@ await fetch(new URL('/api/home', BASE), { method: 'POST', headers: { Cookie: `q2
 
 const through = await proxy();
 const refusing = await proxy([LOCAL]);
-const noTailnet = await proxy([TAILNET]);
+const SHORT = ['q2-pod', 'q2-pod-1', 'q2-pod-2'].map((n) => `${n}:${BASE.port || 80}`); // its MagicDNS short names
+const noTailnet = await proxy([TAILNET, ...SHORT, `q2-pod.tail1234.ts.net:${BASE.port || 80}`]);
 const browser = await chromium.launch({ executablePath, proxy: { server: 'per-context' } });
 const errors = [];
 let failed = 0;
@@ -209,7 +210,9 @@ const config = () => JSON.parse(readFileSync(`${DIR}/config.json`, 'utf8'));
 const note = (page) => page.textContent('#useTailscaleNote');
 const tsSettings = `${CARD}/.tailscale/settings`;
 
-// The card has the Tailscale app, not sharing apps' pages: Use Tailscale turns that on itself.
+// The card has the Tailscale app, signed in and connected (its search domain in the simulator's
+// resolv.conf), not sharing apps' pages: Use Tailscale turns that on itself.
+writeFileSync('/tmp/deckdev/resolv.conf', 'nameserver 127.0.0.1 # q2-tailscale\nsearch tail1234.ts.net # q2-tailscale\n');
 mkdirSync(`${CARD}/.tailscale`, { recursive: true });
 writeFileSync(`${CARD}/.tailscale/q2app`, 'name=Tailscale\nwifi=1\nrow=network\n');
 writeFileSync(tsSettings, 'hostname=q2-pod\nports=\napps=off\n');
@@ -354,7 +357,58 @@ async function flaky() {
   });
   await ctx.close();
 }
+// Away: a page at the .local name (Back made it stay) loses the Q2 there, and with Use Tailscale on,
+// finds it through Tailscale and goes there by itself, as the card looks.
+{
+  const via = await proxy();
+  const cut = new Set();
+  const hostOf = new Map();
+  via.server.prependListener('request', (req) => {
+    const host = new URL(req.url).host;
+    hostOf.set(req.socket, host);
+    if (cut.has(host)) req.socket.destroy();
+  });
+  const { ctx, page } = await context(via, { userAgent: UA.iphone });
+  await page.addInitScript((local) => { if (location.host === local) sessionStorage.setItem('deck-moved', '1'); }, LOCAL);
+  await step('away, Use Tailscale on: the Q2 lost at q2deck.local, the page finds it through Tailscale', async () => {
+    await page.goto(`http://${LOCAL}/?k=${KEY}#/settings`);
+    await page.waitForSelector('#useTailscale', { timeout: 6000 });
+    if (!(await page.isChecked('#useTailscale'))) {
+      await page.click('label[for=useTailscale]'); // goes to the tailnet's address, where the phone reaches it
+      await page.waitForURL((u) => u.host === TAILNET, { timeout: 10000 });
+    }
+    await page.goto(`http://${LOCAL}/#/albums`); // stays: once a tab
+    await page.waitForSelector('.vgrid .tile', { timeout: 6000 });
+    assert.equal(new URL(page.url()).host, LOCAL);
+    cut.add(LOCAL);
+    for (const [sock, host] of hostOf) if (host === LOCAL) sock.destroy();
+    await page.waitForURL((u) => u.host !== LOCAL, { timeout: 20000 });
+    assert.equal(new URL(page.url()).host, TAILNET); // the address Deck kept, first
+    assert.equal(new URL(page.url()).hash, '#/albums');
+    await page.waitForSelector('.vgrid .tile', { timeout: 6000 });
+  });
+  await ctx.close();
+  via.server.close();
+}
+
+// Its short name found with no address known to work: the kept one gone, the phone's MagicDNS has it.
+{
+  const via = await proxy([TAILNET]);
+  const { ctx, page } = await context(via, { userAgent: UA.iphone });
+  await step('a phone’s Tailscale finds the Q2 by its short name, and Deck keeps it', async () => {
+    await page.goto(`http://${LOCAL}/?k=${KEY}#/settings`); // Use Tailscale on: goes where it answers
+    await page.waitForURL((u) => u.host === SHORT[0], { timeout: 10000 });
+    await page.waitForFunction(() => /^On: Deck opens wherever/.test(document.getElementById('useTailscaleNote')?.textContent), null, { timeout: 8000 });
+    assert.equal(config().tailnet, `http://${SHORT[0]}`);
+    assert.match(readFileSync(STATE, 'utf8'), new RegExp(`^addr=${SHORT[0]}$`, 'm'));
+    await page.click('label[for=useTailscale]'); // off again
+    await page.waitForFunction(() => !document.getElementById('useTailscale').checked && !document.getElementById('useTailscale').disabled, null, { timeout: 6000 });
+  });
+  await ctx.close();
+  via.server.close();
+}
 rmSync(`${CARD}/.tailscale`, { recursive: true, force: true });
+rmSync('/tmp/deckdev/resolv.conf', { force: true });
 
 await browser.close();
 through.server.close();

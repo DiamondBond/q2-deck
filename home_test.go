@@ -48,7 +48,7 @@ func TestHello(t *testing.T) {
 	a, h := testApp(t, false)
 	rw := do(h, "GET", "/api/hello", "", nil, false)
 	if rw.Code != 200 || rw.Header().Get("Access-Control-Allow-Origin") != "*" ||
-		rw.Body.String() != `{"app":"deck","boot":"`+a.boot+`"}`+"\n" || len(a.boot) != 12 {
+		rw.Body.String() != `{"app":"deck","boot":"`+a.boot+`","id":"`+a.set.ID+`"}`+"\n" || len(a.boot) != 12 || len(a.set.ID) != 12 || a.set.ID == a.set.Key {
 		t.Fatalf("%d %v %s", rw.Code, rw.Header(), rw.Body)
 	}
 	if strings.Contains(rw.Body.String(), a.set.Key) {
@@ -82,7 +82,7 @@ func TestHome(t *testing.T) {
 	if got.Local == nil || *got.Local != "q2deck.local:8030" || got.URL == nil || *got.URL != "http://q2deck.local:8030/?k="+a.set.Key {
 		t.Fatalf("with the name: %+v", got)
 	}
-	if p := do(h, "GET", "/", "", nil, false).Header().Get("Content-Security-Policy"); !strings.Contains(p, "connect-src 'self' http://q2deck.local:8030;") {
+	if p := do(h, "GET", "/", "", nil, false).Header().Get("Content-Security-Policy"); !strings.Contains(p, "connect-src 'self' http://*:8030 https://*:8030;") {
 		t.Fatal(p)
 	}
 }

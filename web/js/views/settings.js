@@ -37,8 +37,9 @@ function tailscaleNote(home, reached) {
   if (home.prefer !== 'tailnet') return 'Open Deck from anywhere your phone has Tailscale on.';
   if (where === 'tailnet' || reached) return 'On: Deck opens wherever this phone has Tailscale on. The Q2’s code goes there too.';
   if (home.tailscale === 'restart') return 'Almost: Tailscale on the Q2 takes it when it next starts. Turn the Q2’s Wi-Fi off for 10 seconds, then on.';
-  if (!home.tailnetTry?.length) return 'Waiting for Tailscale on the Q2 to connect.';
-  return 'This phone can’t reach the Q2 through Tailscale: turn Tailscale on here.';
+  if (!home.tailscaleConnected) return 'Tailscale on the Q2 isn’t connected: open System settings → Network → Tailscale on the Q2 and sign in.';
+  if (!home.tailnetTry?.length) return 'Waiting for Tailscale on the Q2 to share Deck.';
+  return 'This phone can’t reach the Q2 through Tailscale: turn Tailscale on here, signed in to the same account as the Q2.';
 }
 
 async function useTailscale(on, redraw) {

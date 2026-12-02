@@ -6,7 +6,7 @@
 import { h, icon } from '../dom.js';
 import { toast } from '../ui/toast.js';
 import { player, hurry } from '../player.js';
-import { homeState } from '../home.js';
+import { homeState, tailnetFromHere, goTo, tailnetOrLocal, standalone } from '../home.js';
 import { device } from './addhome.js';
 import { isPhone, runs, HOTSPOT_SHORTCUT, runShortcut, NEW_SHORTCUT, hotspotSteps, q2HotspotSteps } from '../home-core.js';
 
@@ -26,6 +26,23 @@ function setReady(on) {
 }
 
 let waitingSince = 0;
+let viaTailnet = null; // with the Q2 out of reach here: its tailnet address, which answers
+let tailnetLook = 0;
+let home = null; // /api/home as last had, for whether Deck prefers Tailscale
+
+// Away, with Use Tailscale on: the tailnet's addresses looked at every 4 s while the Q2 can't be
+// reached here; one that answers, the page goes there (a tab), or the card offers it (an icon, which
+// would open it outside itself).
+async function lookThroughTailnet() {
+  const origin = await tailnetFromHere();
+  if (!origin || player.connection !== 'offline') return;
+  if (!standalone()) {
+    goTo('tailnet', location.hash);
+    return;
+  }
+  viaTailnet = origin;
+  drawCard();
+}
 
 // The button is a link to the shortcut; pressed, the page, when it's back in front, looks for the Q2
 // every 1.5 s for 2 minutes.
@@ -50,17 +67,21 @@ function drawCard() {
   if (!card) return;
   const ios = hotspotButton();
   const ready = ios && hotspotReady();
+  const tailscale = home?.prefer === 'tailnet';
   const waited = waitingSince ? Date.now() - waitingSince : 0;
   let text;
-  if (waitingSince && waited < 60000) text = 'Waiting for the Q2 to join your hotspot…';
+  if (viaTailnet) text = 'Found it through Tailscale.';
+  else if (waitingSince && waited < 60000) text = 'Waiting for the Q2 to join your hotspot…';
   else if (waitingSince) text = 'Still looking. Is the Q2’s Wi-Fi on, and has it joined this hotspot before?';
+  else if (tailscale) text = 'Away from home? Turn on Tailscale on this phone, and Deck finds the Q2 through it. With the Q2 here and no Wi-Fi, turn on your hotspot.';
   else if (ready) text = 'Away from your Wi-Fi? Turn on your hotspot and the Q2 joins it in a few seconds.';
   else if (ios) text = 'Away from your Wi-Fi? Set up the hotspot button once, and it’s one tap from here on.';
   else text = 'Away from your Wi-Fi? Turn on your phone’s hotspot: the Q2 joins it in a few seconds.';
   const buttons = [];
-  if (ready) buttons.push(h('a.btn.primary.small', { href: runShortcut(HOTSPOT_SHORTCUT), onclick: hotspotPressed }, icon('hotspot'), waitingSince ? 'Again' : 'Turn On Hotspot'));
-  else if (ios) buttons.push(h('button.btn.primary.small', { type: 'button', onclick: () => openHotspotGuide() }, 'Set Up'));
-  else buttons.push(h('button.btn.small', { type: 'button', onclick: () => { waitingSince = Date.now(); hurry(LOOK_MS); drawCard(); } }, 'It’s On'));
+  if (viaTailnet) buttons.push(h('a.btn.primary.small', { href: tailnetOrLocal('tailnet') }, 'Open Through Tailscale'));
+  else if (ready) buttons.push(h(tailscale ? 'a.btn.small' : 'a.btn.primary.small', { href: runShortcut(HOTSPOT_SHORTCUT), onclick: hotspotPressed }, icon('hotspot'), waitingSince ? 'Again' : 'Turn On Hotspot'));
+  else if (ios) buttons.push(h(tailscale ? 'button.btn.small' : 'button.btn.primary.small', { type: 'button', onclick: () => openHotspotGuide() }, 'Set Up Hotspot'));
+  else buttons.push(h('button.btn.small', { type: 'button', onclick: () => { waitingSince = Date.now(); hurry(LOOK_MS); drawCard(); } }, 'Hotspot’s On'));
   card.replaceChildren(
     h('div.lost-text', null, h('b', null, 'Can’t find your Q2'), h('span', null, text)),
     h('div.lost-buttons', null, buttons,
@@ -79,14 +100,22 @@ function onConnection() {
   clearTimeout(cardTimer);
   if (!off) {
     if (card) show(false);
+    clearInterval(tailnetLook);
+    tailnetLook = 0;
     if (player.connection === 'live') {
       shownFor = 0;
       dismissed = false;
       waitingSince = 0;
+      viaTailnet = null;
+      homeState().then((s) => { home = s; }).catch(() => {});
     }
     return;
   }
   if (!shownFor) shownFor = Date.now();
+  if (!tailnetLook && home?.prefer === 'tailnet') {
+    lookThroughTailnet();
+    tailnetLook = setInterval(lookThroughTailnet, 4000);
+  }
   if (dismissed) return;
   cardTimer = setTimeout(() => {
     if (player.connection !== 'offline' || dismissed) return;

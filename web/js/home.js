@@ -4,7 +4,7 @@
 // too. The offline page for an icon on a secure address (a tailnet's HTTPS); Start with Wi-Fi.
 
 import { getJSON, postJSON } from './api.js';
-import { placeOf, moveTarget, moveTo } from './home-core.js';
+import { placeOf, moveTarget, moveTo, signInAt } from './home-core.js';
 
 const TRIED = 'deck-moved';
 
@@ -66,24 +66,40 @@ let tailReach = null;
 
 // Whether this phone reaches Deck at its .local name, looked at once a page.
 export function localReachable() {
-  reach ??= homeState().then((home) => !!home?.local && answers(`http://${home.local}`, home.boot)).catch(() => false);
+  reach ??= homeState().then((home) => !!home?.local && answers(`http://${home.local}`, home)).catch(() => false);
   return reach;
 }
 
+// The first of origins, in their order, that answers as this Deck; all asked at once. null for none.
+async function firstAnswering(origins, home) {
+  const ok = await Promise.all(origins.map((o) => (o === location.origin ? true : answers(o, home))));
+  return origins.find((_, i) => ok[i]) ?? null;
+}
+
 // Whether this phone reaches Deck at its tailnet address (Tailscale on here, and on the Q2 sharing
-// its apps' pages), looked at once a page unless asked again: each address Deck offers, in turn. The
-// one it reaches is kept by Deck.
+// its apps' pages), looked at once a page unless asked again: every address Deck offers, at once, the
+// likeliest kept. Deck keeps the one reached; the page moves there with goTo('tailnet').
 export function tailnetReachable({ again = false } = {}) {
   if (again) tailReach = null;
   tailReach ??= homeState({ fresh: again }).then(async (home) => {
-    for (const origin of home?.tailnetTry || []) {
-      if (origin !== location.origin && !(await answers(origin, home.boot))) continue;
-      if (origin !== home.tailnet || !home.tailnetConfirmed) await setHome({ tailnet: origin }).catch(() => {});
-      return true;
-    }
-    return false;
+    const origin = await firstAnswering(home?.tailnetTry || [], home);
+    if (!origin) return false;
+    reached = origin;
+    if (origin !== home.tailnet || !home.tailnetConfirmed) await setHome({ tailnet: origin }).catch(() => {});
+    return true;
   }).catch(() => false);
   return tailReach;
+}
+
+let reached = null; // the tailnet address this page reached Deck at
+
+// With the Q2 out of reach here: the tailnet's addresses Deck gave when it last answered, looked at
+// again (Tailscale on now?); the one that answers, else null. Nothing is asked of the Q2 here.
+export async function tailnetFromHere() {
+  if (!state?.tailnetTry?.length || place() === 'tailnet') return null;
+  const origin = await firstAnswering(state.tailnetTry, state);
+  if (origin) reached = origin;
+  return origin;
 }
 
 // At a tailnet address: Deck keeps it as reached, for the Q2's code and the other devices.
@@ -95,15 +111,16 @@ export async function learnTailnet() {
   } catch { /* not an address Deck takes as its tailnet's */ }
 }
 
-// Whether origin answers here, as this Deck: another device could have the name.
-async function answers(origin, boot) {
+// Whether origin answers here, as this Deck (its id; its run's mark from a Deck before ids): another
+// device could have the name.
+async function answers(origin, { id, boot }) {
   try {
     const r = await fetch(`${origin}/api/hello`, {
       mode: 'cors', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(LOOK_MS),
     });
     if (!r.ok) return false;
     const body = await r.json();
-    return body?.app === 'deck' && body?.boot === boot;
+    return body?.app === 'deck' && (id ? body.id === id : body.boot === boot);
   } catch {
     return false; // a phone that can't look .local up, or a network that doesn't carry it
   }
@@ -126,10 +143,17 @@ export async function moveHome() {
   return true;
 }
 
-// Off to target's sign-in address ('tailnet' or 'local'), at hash; once a tab.
+// Off to target's sign-in address ('tailnet', the one this page reached if it did, or 'local'), at
+// hash; once a tab.
 export function goTo(target, hash) {
   try { sessionStorage.setItem(TRIED, '1'); } catch { /* moving anyway */ }
-  location.replace(moveTo(target === 'tailnet' ? state.tailnetUrl : state.url, hash));
+  location.replace(moveTo(tailnetOrLocal(target), hash));
+}
+
+// The sign-in address for target.
+export function tailnetOrLocal(target) {
+  if (target !== 'tailnet') return state.url;
+  return (reached && signInAt(reached, state.tailnetUrl || state.url)) || state.tailnetUrl;
 }
 
 // The offline page: where the address is secure (a tailnet's HTTPS; localhost for working on it), a

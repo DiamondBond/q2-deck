@@ -49,6 +49,7 @@ const (
 // settings is .deck/config.json.
 type settings struct {
 	Key  string `json:"web_key"` // the QR code's: signs a page in
+	ID   string `json:"id"`      // not secret: tells a page an address it looks at is this Deck (home.go)
 	PIN  string `json:"pin"`     // the Q2's screen's, typed with the address
 	Host string `json:"host"`    // the .local name's first label (home.go): kept, so an icon finds it again
 	// Q2 Pod starts Deck when Wi-Fi connects (q2app's wifi=1, home.go), and Deck doesn't stop when idle.
@@ -137,6 +138,7 @@ func main() {
 	q2.Card = o.card
 	if o.sim {
 		q2podConfig = filepath.Join(o.tmp, "config.ini") // Q2 Pod's settings, as a -sim run has them
+		resolvConf = filepath.Join(o.tmp, "resolv.conf") // and the Tailscale app's search domain
 		os.MkdirAll(o.dir, 0o755)
 		os.MkdirAll(o.tmp, 0o755)
 	}
@@ -235,9 +237,12 @@ func loadSettings(dir, host string) settings {
 	if b, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(b, &s)
 	}
-	if len(s.Key) < 12 || len(s.PIN) != 6 || !mdns.ValidHost(s.Host) {
+	if len(s.Key) < 12 || len(s.PIN) != 6 || !mdns.ValidHost(s.Host) || len(s.ID) < 12 {
 		if len(s.Key) < 12 {
 			s.Key = q2.Key(12)
+		}
+		if len(s.ID) < 12 {
+			s.ID = q2.Key(12)
 		}
 		if len(s.PIN) != 6 {
 			s.PIN = q2.PIN(6)

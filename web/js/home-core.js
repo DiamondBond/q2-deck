@@ -16,6 +16,7 @@ export function placeOf(host) {
   if (h === 'localhost' || h === '127.0.0.1' || h === '[::1]') return 'localhost';
   if (h.endsWith('.local')) return 'local';
   if (h.endsWith('.ts.net')) return 'tailnet';
+  if (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(h) && !/^\d+$/.test(h)) return 'tailnet'; // a short name: MagicDNS's
   const n = octets(h);
   if (!n) return 'other';
   if (n[0] === 100 && n[1] >= 64 && n[1] < 128) return 'tailnet'; // 100.64.0.0/10
@@ -39,6 +40,14 @@ export function moveTarget({ place, standalone, tried, prefer, tailnetOk, localO
   if (prefer === 'tailnet' && tailnetOk && place !== 'tailnet') return 'tailnet';
   if (place === 'lan' && localOk) return 'local';
   return null;
+}
+
+// The sign-in address at origin, with the key from one Deck gave (url, "…/?k=<key>").
+export function signInAt(origin, url) {
+  try {
+    const k = new URL(url).searchParams.get('k');
+    return k ? `${origin}/?k=${encodeURIComponent(k)}` : null;
+  } catch { return null; }
 }
 
 // The address to move to: the sign-in one, the page's place in it kept.

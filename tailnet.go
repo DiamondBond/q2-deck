@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/DiamondBond/q2-deck/internal/mdns"
 	"github.com/DiamondBond/q2-deck/internal/q2"
 )
 
@@ -56,12 +57,27 @@ var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 
 func tailnetIP(ip netip.Addr) bool { return ip.Is4() && cgnat.Contains(ip) }
 
-// tailnetHost is whether host (no port) is a Tailscale address: a ts.net name or a 100.64/10 IP.
+// tailnetHost is whether host (no port) is a Tailscale address: a ts.net name, a 100.64/10 IP, or a
+// machine's short name, one label, which only a search domain resolves (MagicDNS's, on a phone with
+// Tailscale on).
 func tailnetHost(host string) bool {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return tailnetIP(ip)
 	}
-	return strings.HasSuffix(strings.ToLower(host), ".ts.net") && len(host) > len(".ts.net")
+	h := strings.ToLower(host)
+	if !strings.Contains(h, ".") {
+		return h != "localhost" && mdnsHost(h)
+	}
+	return strings.HasSuffix(h, ".ts.net") && len(h) > len(".ts.net")
+}
+
+// mdnsHost is whether s is one DNS label of a-z, 0-9 and -.
+func mdnsHost(s string) bool { return mdns.ValidHost(s) }
+
+// shortNames are the names Tailscale may have given the Q2 for hostname: its own, or with -1 or -2 when
+// another machine had it.
+func shortNames(hostname string) []string {
+	return []string{hostname, hostname + "-1", hostname + "-2"}
 }
 
 // tailnetOrigin is origin made canonical when it is Deck's at a Tailscale address ("http(s)://host:port",
@@ -120,24 +136,38 @@ func tailnetSuffix() string {
 }
 
 // tailnetGuess is where Deck's page may be on the tailnet, by the Tailscale app's settings, likeliest
-// first: its ts.net name over HTTPS when chosen, then its IP over plain HTTP (where the app serves
-// pages when it couldn't get a certificate); none while it isn't sharing or isn't connected.
+// first: its ts.net name over HTTPS when chosen and connected; its short names over plain HTTP (where
+// the app serves pages without a certificate), which the phone's Tailscale resolves (MagicDNS) and no
+// browser upgrades to HTTPS, as it may a ts.net name; its IP, where the Q2 can look its own name up;
+// and its full name over plain HTTP, last. None while it isn't sharing apps' pages. The Q2 itself
+// can't tell which works: its Tailscale app's name server knows every machine but itself, so a page
+// looks at them all and Deck keeps the one it reached.
 func tailnetGuess(card string, port int) []string {
 	t := readTailscaleApp(card)
-	suffix := tailnetSuffix()
-	if !t.sharing || suffix == "" {
+	if !t.sharing {
 		return nil
 	}
+	suffix := tailnetSuffix()
 	name := t.hostname + "." + suffix
 	var out []string
-	if t.https {
+	if t.https && suffix != "" {
 		out = append(out, fmt.Sprintf("https://%s:%d", name, port))
 	}
-	if ip, err := lookupTailnet(name); err == nil {
-		out = append(out, fmt.Sprintf("http://%s:%d", ip, port))
+	for _, short := range shortNames(t.hostname) {
+		out = append(out, fmt.Sprintf("http://%s:%d", short, port))
+	}
+	if suffix != "" {
+		if ip, err := lookupTailnet(name); err == nil {
+			out = append(out, fmt.Sprintf("http://%s:%d", ip, port))
+		}
+		out = append(out, fmt.Sprintf("http://%s:%d", name, port))
 	}
 	return out
 }
+
+// tailnetConnected is whether the Tailscale app is signed in and connected: its search domain is in
+// resolv.conf while it is.
+func tailnetConnected() bool { return tailnetSuffix() != "" }
 
 // guesses keeps tailnetGuess for half a minute: the CSP asks for it with every request.
 type guesses struct {

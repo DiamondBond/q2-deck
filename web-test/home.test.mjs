@@ -1,13 +1,14 @@
 // node --test web-test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeOf, shouldMove, moveTarget, moveTo, deviceOf, isPhone, addSteps, runs, HOTSPOT_SHORTCUT, runShortcut, NEW_SHORTCUT, hotspotSteps, q2HotspotSteps } from '../web/js/home-core.js';
+import { placeOf, shouldMove, moveTarget, moveTo, signInAt, deviceOf, isPhone, addSteps, runs, HOTSPOT_SHORTCUT, runShortcut, NEW_SHORTCUT, hotspotSteps, q2HotspotSteps } from '../web/js/home-core.js';
 
 test('placeOf: Wi-Fi addresses, .local, tailnets', () => {
   for (const h of ['192.168.1.50', '10.0.0.7', '172.16.4.2', '172.31.255.1', '169.254.3.3']) assert.equal(placeOf(h), 'lan', h);
   for (const h of ['q2deck.local', 'Q2DECK.LOCAL', 'q2deck-2.local.']) assert.equal(placeOf(h), 'local', h);
   for (const h of ['100.101.102.103', '100.64.0.1', 'q2-pod.tail1234.ts.net']) assert.equal(placeOf(h), 'tailnet', h);
   for (const h of ['localhost', '127.0.0.1']) assert.equal(placeOf(h), 'localhost', h);
+  for (const h of ['q2-pod', 'Q2-POD-1', 'den']) assert.equal(placeOf(h), 'tailnet', h); // MagicDNS's short names
   for (const h of ['172.32.0.1', '100.128.0.1', '8.8.8.8', '192.168.1.256', 'example.com', '', null]) assert.equal(placeOf(h), 'other', String(h));
 });
 
@@ -20,6 +21,12 @@ test('shouldMove: from a Wi-Fi address in a tab, once', () => {
   assert.equal(shouldMove({ ...base, host: 'q2deck.local' }), false);
   assert.equal(shouldMove({ ...base, host: '100.101.102.103' }), false); // a tailnet's reaches it anywhere
   assert.equal(shouldMove({ ...base, host: 'localhost' }), false);
+});
+
+test('signInAt: the key from Deck’s address, at another origin', () => {
+  assert.equal(signInAt('http://q2-pod:8030', 'http://100.101.102.103:8030/?k=ABC234'), 'http://q2-pod:8030/?k=ABC234');
+  assert.equal(signInAt('http://q2-pod:8030', 'http://q2deck.local:8030/'), null);
+  assert.equal(signInAt('http://q2-pod:8030', 'not a url'), null);
 });
 
 test('moveTo: the page kept', () => {

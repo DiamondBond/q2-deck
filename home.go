@@ -157,11 +157,15 @@ func setQ2appWiFi(dir string, on bool) error {
 	return q2.WriteFile(path, []byte(text))
 }
 
-// hello is public: which app this is and this run's mark, for the page to know the .local name
-// reaches this Deck before it moves there (another device could answer for it). Any page may ask.
+// hello is public: which app this is, this Deck's id (kept, not secret) and this run's mark, for the
+// page to know an address it looks at (the .local name, a tailnet's) reaches this Deck before it moves
+// there: another device could answer for the name. Any page may ask.
 func (w *web) hello(rw http.ResponseWriter, r *http.Request) {
+	w.a.mu.Lock()
+	deck := w.a.set.ID
+	w.a.mu.Unlock()
 	rw.Header().Set("Access-Control-Allow-Origin", "*")
-	reply(rw, http.StatusOK, map[string]string{"app": id, "boot": w.a.boot})
+	reply(rw, http.StatusOK, map[string]string{"app": id, "boot": w.a.boot, "id": deck})
 }
 
 // homeJSON is GET /api/home's answer (docs/api.md, Home Screen).
@@ -169,6 +173,7 @@ type homeJSON struct {
 	Local         *string `json:"local"` // "q2deck.local:8030", null while the name isn't answered
 	URL           *string `json:"url"`   // the address there that signs in
 	Boot          string  `json:"boot"`
+	ID            string  `json:"id"` // this Deck's, as /api/hello says it
 	StartWithWiFi bool    `json:"startWithWifi"`
 	FollowsWiFi   bool    `json:"followsWifi"` // the firmware starts card apps with Wi-Fi (caps: wifi)
 	// Tailscale (tailnet.go): "none", "installed" (not sharing apps' pages), "restart" (Use Tailscale
@@ -176,6 +181,7 @@ type homeJSON struct {
 	// reached by a page (confirmed) or guessed, every address to look at, the sign-in address; and the
 	// preference.
 	Tailscale        string   `json:"tailscale"`
+	TailscaleOnline  bool     `json:"tailscaleConnected"` // the Q2's Tailscale is signed in and connected
 	Tailnet          *string  `json:"tailnet"`
 	TailnetConfirmed bool     `json:"tailnetConfirmed"`
 	TailnetTry       []string `json:"tailnetTry"`
@@ -187,9 +193,10 @@ type homeJSON struct {
 
 func (w *web) homeState() homeJSON {
 	w.a.mu.Lock()
-	key, on, prefer, shared := w.a.set.Key, w.a.set.WiFi, w.a.set.Prefer, w.a.shared
+	key, on, prefer, shared, deck := w.a.set.Key, w.a.set.WiFi, w.a.set.Prefer, w.a.shared, w.a.set.ID
 	w.a.mu.Unlock()
-	h := homeJSON{Boot: w.a.boot, StartWithWiFi: on, FollowsWiFi: w.a.bridge.Has("wifi"), Tailscale: "none", Prefer: "wifi"}
+	h := homeJSON{Boot: w.a.boot, ID: deck, StartWithWiFi: on, FollowsWiFi: w.a.bridge.Has("wifi"), Tailscale: "none", Prefer: "wifi",
+		TailscaleOnline: tailnetConnected()}
 	if addr := w.a.localAddr(); addr != "" {
 		url := "http://" + addr + "/?k=" + key
 		h.Local, h.URL = &addr, &url
@@ -351,16 +358,11 @@ func (w *web) manifest(rw http.ResponseWriter, r *http.Request) {
 	rw.Write(b.Bytes())
 }
 
-// csp is the page's policy: its own origin, and the .local name's and the tailnet's for the page's
-// look there.
+// csp is the page's policy. Its look for this Deck elsewhere (the .local name, the tailnet's names,
+// short and long, and IPs, which change as Use Tailscale turns sharing on, after the page has loaded)
+// may go to any host on Deck's port: GET /api/hello, nothing sent.
 func (w *web) csp() string {
-	connect := "'self'"
-	if o := w.a.localOrigin(); o != "" {
-		connect += " " + o
-	}
-	for _, o := range w.a.tailnetTry() {
-		connect += " " + o
-	}
+	connect := fmt.Sprintf("'self' http://*:%d https://*:%d", w.a.port, w.a.port)
 	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
 		"connect-src " + connect + "; manifest-src 'self'; font-src 'self'; worker-src 'self'; frame-src 'self'; " +
 		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"

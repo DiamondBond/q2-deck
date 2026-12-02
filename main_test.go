@@ -130,7 +130,7 @@ func TestSignIn(t *testing.T) {
 		t.Fatalf("locked: %d", rw.Code)
 	}
 	rw = do(h, "GET", "/", "", nil, false)
-	if p := rw.Header().Get("Content-Security-Policy"); rw.Code != 200 || !strings.Contains(p, "connect-src 'self' http://q2deck.local:") ||
+	if p := rw.Header().Get("Content-Security-Policy"); rw.Code != 200 || !strings.Contains(p, "connect-src 'self' http://*:") ||
 		!strings.HasPrefix(p, "default-src 'none'; script-src 'self';") || rw.Header().Get("Cache-Control") != "no-cache" {
 		t.Fatalf("page: %d %v", rw.Code, rw.Header())
 	}

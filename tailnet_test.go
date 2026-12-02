@@ -29,7 +29,10 @@ func TestTailnetOrigin(t *testing.T) {
 		"https://x.ts.net:8030/?k=1":            "",
 		"ftp://100.101.102.103:8030":            "",
 		"https://u@q2-pod.tail1234.ts.net:8030": "",
-		"http://100.128.0.1:8030":               "", // past 100.64/10
+		"http://100.128.0.1:8030":               "",                   // past 100.64/10
+		"http://Q2-Pod:8030":                    "http://q2-pod:8030", // a short name: MagicDNS's
+		"http://localhost:8030":                 "",
+		"http://q2_pod:8030":                    "",
 	} {
 		if got := tailnetOrigin(in, 8030); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
@@ -71,13 +74,13 @@ func TestTailnetGuess(t *testing.T) {
 		search   bool
 		want     string
 	}{
-		{"hostname=q2-pod\nports=\napps=on\nhttps=on\n", true, "https://q2-pod.tail1234.ts.net:8030"},
-		{"hostname=Den\napps=on\n", true, "http://100.101.102.103:8030"}, // plain HTTP: its IP
-		// HTTPS chosen: its name first, then its IP, where the app serves pages without a certificate
-		{"hostname=den\napps=on\nhttps=on\n", true, "https://den.tail1234.ts.net:8030 http://100.101.102.103:8030"},
-		{"hostname=q2-pod\napps=on\n", true, ""},            // a name that doesn't resolve
-		{"hostname=q2-pod\nhttps=on\n", true, ""},           // not sharing apps' pages
-		{"hostname=q2-pod\napps=on\nhttps=on\n", false, ""}, // not connected: no search line
+		// HTTPS chosen: its name over HTTPS first; then its short names (MagicDNS, never upgraded to
+		// HTTPS), its IP where the Q2 can look itself up, and its full name over plain HTTP
+		{"hostname=q2-pod\nports=\napps=on\nhttps=on\n", true, "https://q2-pod.tail1234.ts.net:8030 http://q2-pod:8030 http://q2-pod-1:8030 http://q2-pod-2:8030 http://q2-pod.tail1234.ts.net:8030"},
+		{"hostname=Den\napps=on\n", true, "http://den:8030 http://den-1:8030 http://den-2:8030 http://100.101.102.103:8030 http://den.tail1234.ts.net:8030"},
+		{"hostname=q2-pod\nhttps=on\n", true, ""}, // not sharing apps' pages
+		// not connected (no search line): its short names only, which a phone's Tailscale resolves
+		{"hostname=q2-pod\napps=on\nhttps=on\n", false, "http://q2-pod:8030 http://q2-pod-1:8030 http://q2-pod-2:8030"},
 	} {
 		tailscaleCard(t, card, c.settings, c.search)
 		if g := strings.Join(tailnetGuess(card, 8030), " "); g != c.want {
@@ -101,9 +104,6 @@ func TestPreferTailnet(t *testing.T) {
 	if got.Tailscale != "sharing" || got.Tailnet == nil || *got.Tailnet != "https://q2-pod.tail1234.ts.net:8030" || got.TailnetConfirmed ||
 		*got.TailnetURL != "https://q2-pod.tail1234.ts.net:8030/?k="+a.set.Key {
 		t.Fatalf("guessed: %+v", got)
-	}
-	if p := do(h, "GET", "/", "", nil, false).Header().Get("Content-Security-Policy"); !strings.Contains(p, " https://q2-pod.tail1234.ts.net:8030;") {
-		t.Fatalf("the page may look there: %s", p)
 	}
 
 	// Preferred before a page has reached Deck there: kept, the Q2's code still the Wi-Fi's.
@@ -177,14 +177,11 @@ func TestUseTailscaleTurnsSharingOn(t *testing.T) {
 	rw := do(h, "POST", "/api/home", `{"prefer":"tailnet"}`, c, true)
 	got := homeOf(t, rw.Body.String())
 	if rw.Code != 200 || got.Tailscale != "restart" || got.Prefer != "tailnet" ||
-		strings.Join(got.TailnetTry, " ") != "https://den.tail1234.ts.net:8030 http://100.101.102.103:8030" {
+		!got.TailscaleOnline || strings.Join(got.TailnetTry, " ") != "https://den.tail1234.ts.net:8030 http://den:8030 http://den-1:8030 http://den-2:8030 http://100.101.102.103:8030 http://den.tail1234.ts.net:8030" {
 		t.Fatalf("on: %d %s", rw.Code, rw.Body)
 	}
 	if b, _ := os.ReadFile(filepath.Join(a.opts.card, ".tailscale", "settings")); string(b) != "hostname=den\nports=4533\nlogs=on\napps=on\nhttps=on\n" {
 		t.Fatalf("Tailscale's settings: %q", b)
-	}
-	if p := do(h, "GET", "/", "", nil, false).Header().Get("Content-Security-Policy"); !strings.Contains(p, " https://den.tail1234.ts.net:8030 http://100.101.102.103:8030;") {
-		t.Fatalf("the page may look at both: %s", p)
 	}
 	// Any request through the tailnet says the app shares Deck now.
 	r := httptest.NewRequest("GET", "/api/hello", nil)
