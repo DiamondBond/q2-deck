@@ -36,6 +36,7 @@ function tailscaleNote(home, reached) {
   const where = place();
   if (home.prefer !== 'tailnet') return 'Open Deck from anywhere your phone has Tailscale on.';
   if (where === 'tailnet' || reached) return 'On: Deck opens wherever this phone has Tailscale on. The Q2’s code goes there too.';
+  if (home.tailscale === 'installed') return 'Q2 Apps on Tailscale is off on the Q2, so Deck isn’t shared. Turn this off, then on, to share it.';
   if (home.tailscale === 'restart') return 'Almost: Tailscale on the Q2 takes it when it next starts. Turn the Q2’s Wi-Fi off for 10 seconds, then on.';
   if (!home.tailscaleConnected) return 'Tailscale on the Q2 isn’t connected: open System settings → Network → Tailscale on the Q2 and sign in.';
   if (!home.tailnetTry?.length) return 'Waiting for Tailscale on the Q2 to share Deck.';
@@ -47,7 +48,7 @@ function askShare() {
   return new Promise((resolve) => {
     const dlg = h('dialog.dlg.add-dlg.share-dlg', { 'aria-labelledby': 'shareTitle' },
       h('h2', { id: 'shareTitle' }, 'Turn On Q2 Apps on Tailscale?'),
-      h('p.add-lead', null, 'Deck needs it to open through Tailscale. It shares every card app’s page with your Tailscale devices, such as File Browser’s, not only Deck’s. Each app still asks for its own PIN or key.'),
+      h('p.add-lead', null, 'Deck needs it to open through Tailscale. It shares every card app’s page with your Tailscale devices, such as File Browser’s, not only Deck’s.'),
       h('p.add-lead', null, 'It also turns on Use HTTPS, which puts the Q2’s Tailscale name in a public list of certificates.'),
       h('p.add-note', null, 'Turning Use Tailscale off leaves these on: turn them off in Tailscale on the Q2.'),
       h('form.dlg-buttons', { method: 'dialog' },

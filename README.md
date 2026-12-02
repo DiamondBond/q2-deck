@@ -35,7 +35,7 @@ Turn on **Start with Wi-Fi** (on the Q2's Deck page, or in Settings) and Q2 Pod 
 
 - The name is `.local`, which iOS, macOS, Windows and current Android look up on the Wi-Fi itself (multicast DNS). An Android phone sharing its own hotspot looks up nothing there, nor does an older Android or a network that blocks multicast: the page then stays at the code's address, which works as before.
 - Another device already called q2deck makes Deck take q2deck-2, and keep it (`.deck/config.json`'s `host`).
-- The icon holds Deck's key, so it opens without the PIN, and Deck's page isn't encrypted on Wi-Fi: on a Wi-Fi with someone you don't trust, a device that takes the name q2deck.local can get the key. Delete `.deck/config.json` for a new one.
+- The icon holds Deck's key, so it opens without the PIN, and Deck's page isn't encrypted on Wi-Fi: on a Wi-Fi with someone you don't trust, a device that takes the name q2deck.local can get the key. For a new key, turn Deck off, delete `.deck/config.json` and open Deck again: that also makes a new PIN, and turns Start with Wi-Fi and Use Tailscale off.
 - Two Q2s on one Wi-Fi: the second takes q2deck-2, so an icon made before may open the other one. Add it again from the right one.
 - An icon added at the code's address keeps that address: Settings says so, and has the link to add one from q2deck.local instead.
 

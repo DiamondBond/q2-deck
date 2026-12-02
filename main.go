@@ -203,10 +203,10 @@ func start(o options) (*app, error) {
 		return nil, fmt.Errorf("no port for the page from %d", o.port)
 	}
 	a.srv = &http.Server{Handler: newWeb(a), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
+	a.keepWiFi() // an App Store update brings the shipped q2app back
 	go a.srv.Serve(a.ln)
 	a.writeState() // the code there before the browse socket answers: Q2 Pod opens it then
 	go q2spot.Serve(a.browse, a.device)
-	a.keepWiFi() // an App Store update brings the shipped q2app back
 	if a.mdns != nil {
 		a.goRun(a.mdns.Run)
 	}

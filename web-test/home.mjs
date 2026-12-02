@@ -69,6 +69,8 @@ const UA = {
 async function context(via, { userAgent, desktop = false } = {}) {
   const ctx = await browser.newContext({ proxy: { server: via.url }, userAgent,
     ...(desktop ? { viewport: { width: 1280, height: 860 } } : { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }) });
+  // Chromium asks about a shortcuts: link, which holds the page's next click: the page's own handlers run, the link doesn't.
+  await ctx.addInitScript(() => addEventListener('click', (e) => { if (e.target.closest?.('a[href^="shortcuts:"]')) e.preventDefault(); }));
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`page: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/404|401|ERR_EMPTY_RESPONSE|ERR_CONNECTION_CLOSED|ERR_CONNECTION_RESET|ERR_SOCKET_NOT_CONNECTED|ERR_INCOMPLETE_CHUNKED_ENCODING|ERR_FAILED|ERR_INTERNET_DISCONNECTED|Failed to launch 'shortcuts:/.test(m.text())) errors.push(`console: ${m.text()}`); });

@@ -105,6 +105,8 @@ export function tailnetReachable({ again = false } = {}) {
     const origin = await firstAnswering(home?.tailnetTry || [], home);
     if (!origin) return false;
     reached = origin;
+    // Already at one of them: learnTailnet keeps it, and only the HTTPS one is better.
+    if (place() === 'tailnet' && !origin.startsWith('https:')) return true;
     if (origin !== home.tailnet || !home.tailnetConfirmed) await setHome({ tailnet: origin }).catch(() => {});
     return true;
   }).catch(() => false);

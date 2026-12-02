@@ -175,8 +175,8 @@ func TestUseTailscaleTurnsSharingOn(t *testing.T) {
 		t.Fatalf("before: %+v", got)
 	}
 	do(h, "POST", "/api/home", `{"prefer":"tailnet"}`, c, true) // not agreed to: the app's settings stay
-	if readTailscaleApp(a.opts.card).sharing {
-		t.Fatal("sharing turned on without share")
+	if got := homeOf(t, do(h, "GET", "/api/home", "", c, false).Body.String()); got.Tailscale != "installed" || got.Prefer != "tailnet" {
+		t.Fatalf("without share: %+v", got)
 	}
 	rw := do(h, "POST", "/api/home", `{"prefer":"tailnet","share":true}`, c, true)
 	got := homeOf(t, rw.Body.String())

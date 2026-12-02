@@ -8,7 +8,7 @@ package main
 // https://<name>.<tailnet>.ts.net:8030 with its Use HTTPS, else http://<Tailscale IP>:8030. That works
 // wherever the phone has Tailscale on, so Settings' Use Tailscale makes it the address Deck opens at
 // (Prefer): the Q2's code holds it, a page elsewhere moves there when the phone reaches it, and an
-// icon is added from there. Turned on with the Tailscale app not sharing pages, it turns that on too,
+// icon is added from there. Turned on with the Tailscale app not sharing pages, the page asks, and it turns that on too,
 // in the app's settings on the card, which the app reads as it starts (its next Wi-Fi connection).
 //
 // Deck can't ask the Tailscale app for the address (its socket is root's, Deck isn't), so it guesses
