@@ -95,6 +95,7 @@ export function connectEvents({ on, status }) {
   let downSince = 0;
   let downTimer = 0;
   let stopped = false;
+  let hurryUntil = 0; // looking every 1.5 s, not backing off, till then: the Q2 should be back soon
 
   const markDown = () => {
     if (!downSince) downSince = Date.now();
@@ -139,7 +140,7 @@ export function connectEvents({ on, status }) {
         await request('GET', '/api/info', undefined, { timeout: 5000 });
         open();
       } catch {
-        delay = Math.min(delay * 2, 20000);
+        delay = Math.min(delay * 2, Date.now() < hurryUntil ? 1500 : 20000);
         retry();
       }
     }, delay);
@@ -160,5 +161,11 @@ export function connectEvents({ on, status }) {
   return {
     reconnect() { delay = 1000; open(); },
     stop() { stopped = true; es?.close(); clearTimeout(timer); },
+    // Look often for ms: something should bring the Q2 back soon (a hotspot turned on).
+    hurry(ms) {
+      hurryUntil = Date.now() + ms;
+      delay = 1000;
+      if (!es && !stopped) retry();
+    },
   };
 }

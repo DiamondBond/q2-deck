@@ -118,6 +118,30 @@ export function addSteps(device) {
   }
 }
 
+// The hotspot button (iPhone and iPad): a shortcut the person makes once, one action, Set Personal
+// Hotspot On, which a page can run by its name; and the steps to make it.
+export const HOTSPOT_SHORTCUT = 'Deck Hotspot';
+export const runShortcut = (name) => `shortcuts://run-shortcut?name=${encodeURIComponent(name)}`;
+export const NEW_SHORTCUT = 'shortcuts://create-shortcut';
+
+export function hotspotSteps() {
+  return [
+    { icon: 'add-square', text: 'Tap **Open Shortcuts**: it opens a new shortcut' },
+    { icon: 'search', text: 'Search for **Set Personal Hotspot** and tap it, so it reads **Turn Personal Hotspot On**' },
+    { icon: 'pencil', text: `Rename the shortcut **${HOTSPOT_SHORTCUT}** at the top, and tap **Done**` },
+    { icon: 'check', text: 'Come back here and tap **Test**' },
+  ];
+}
+
+// What the Q2 needs to join the hotspot: joined once, and looking for it (Smart Wi-Fi off).
+// smartWifi: Q2 Pod's setting, null where Deck can't read it.
+export function q2HotspotSteps(smartWifi) {
+  const steps = [{ icon: 'device', text: 'Join your iPhone’s hotspot on the Q2 once: **System settings → Wi-Fi**' }];
+  if (smartWifi === true) steps.push({ icon: 'warn', text: 'Turn off **Smart Wi-Fi** in **System settings → Power**: while it’s on, the Q2 stops looking for Wi-Fi after 5 minutes' });
+  else if (smartWifi === null || smartWifi === undefined) steps.push({ icon: 'device', text: 'Keep **Smart Wi-Fi** off (**System settings → Power**), so the Q2 keeps looking for Wi-Fi' });
+  return steps;
+}
+
 // The steps' text as runs: [text, bold] pairs, for **bold** marked words.
 export function runs(text) {
   return String(text).split('**').map((t, i) => [t, i % 2 === 1]).filter(([t]) => t);

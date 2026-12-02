@@ -32,6 +32,8 @@ go run . -sim -card ~/Music -dir /tmp/deckdev/.deck -tmp /tmp/deckdev -port 8030
   the same network); `-host <name>` for another, `-host off` for none. A page opened at the computer's LAN
   IP moves there, as on a phone. Its caps include `wifi` and `switch`, so Start with Wi-Fi shows; with no
   `q2app` in `-dir` it is kept in `config.json` only.
+- Q2 Pod's settings are `-tmp`'s `config.ini` with `-sim` (`/mnt/data/config.ini` on the Q2): `[Q2POD]` then
+  `SMARTWIFI=1` shows Settings' Smart Wi-Fi warning.
 - `node web-test/home.mjs` checks the move to the `.local` name, the manifest's `start_url`, Settings'
   Home Screen group and Start with Wi-Fi, through two proxies it starts, so neither a LAN IP nor mDNS is
   needed. On `localhost` the page registers its service worker (as on a tailnet's HTTPS address), so

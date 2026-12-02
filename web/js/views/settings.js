@@ -10,7 +10,9 @@ import { q2Accent, followingAccent, followAccent } from '../accent.js';
 import { page } from './common.js';
 import { eq } from './eq.js';
 import { homeState, setStartWithWifi, setPrefer, localReachable, tailnetReachable, goTo, place, standalone, onInstallChange } from '../home.js';
-import { addToHomeScreen, openAddSheet, addLabel } from './addhome.js';
+import { addToHomeScreen, openAddSheet, addLabel, device } from './addhome.js';
+import { hotspotButton, hotspotReady, openHotspotGuide } from './hotspot.js';
+import { isPhone } from '../home-core.js';
 
 const OUTPUTS = { jack: 'Headphones', bluetooth: 'Bluetooth', usb: 'USB', airplay: 'AirPlay' };
 
@@ -112,6 +114,25 @@ function homeGroup(home, reachable, reached, redraw) {
   return group('Home Screen', rows, foot.join(' ') || null);
 }
 
+// Away from Wi-Fi, on a phone: the hotspot button (iPhone, iPad) and whether the Q2 looks for Wi-Fi.
+function awayGroup(home, redraw) {
+  if (!isPhone(device())) return null;
+  const ios = hotspotButton();
+  const rows = [];
+  if (ios) {
+    rows.push(h('button.group-row.group-btn.hotspot-btn', { type: 'button', onclick: () => openHotspotGuide().then((d) => d.addEventListener('close', redraw)) },
+      icon('hotspot'), h('span.grow', null, 'Hotspot Button'), h('span.group-value', null, hotspotReady() ? 'Ready' : 'Set Up'), icon('forward', 'chev')));
+  }
+  if (home && home.smartWifi !== null && home.smartWifi !== undefined) {
+    rows.push(row('Smart Wi-Fi on the Q2', home.smartWifi ? h('span.status-val', null, h('span.dot', { class: 'wait' }), 'On') : 'Off'));
+  }
+  const foot = [ios
+    ? 'When Deck can’t find the Q2, Turn On Hotspot turns on your iPhone’s hotspot, and the Q2 joins it in a few seconds.'
+    : 'When Deck can’t find the Q2, turn on your phone’s hotspot: the Q2 joins it in a few seconds, once it has joined it before.'];
+  if (home?.smartWifi) foot.push('Turn Smart Wi-Fi off on the Q2 (System settings → Power): while it’s on, the Q2 stops looking for Wi-Fi.');
+  return group('Away From Wi-Fi', rows, foot.join(' '));
+}
+
 let askedToAdd = false; // #/settings?add=1 opens the steps once a page load
 
 export function settingsView(route) {
@@ -180,6 +201,7 @@ export function settingsView(route) {
         reached = state.prefer === 'tailnet' && await tailnetReachable();
         draw();
       })),
+      awayGroup(home, draw),
       group('Library', [
         row('Songs', number(lib.tracks.length)),
         row('Albums', number(lib.albums.length)),

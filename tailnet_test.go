@@ -204,3 +204,24 @@ func TestUseTailscaleTurnsSharingOn(t *testing.T) {
 		t.Fatal("sharing turned off")
 	}
 }
+
+func TestSmartWiFi(t *testing.T) {
+	was := q2podConfig
+	t.Cleanup(func() { q2podConfig = was })
+	q2podConfig = filepath.Join(t.TempDir(), "config.ini")
+	if smartWiFi() != nil {
+		t.Fatal("no file: not known")
+	}
+	for text, want := range map[string]bool{
+		"[SYSSET]\nWIFI=1\n[Q2POD]\nWHEELSENSITIVITY=50\nSMARTWIFI=1\n": true,
+		"[SYSSET]\r\nWIFI=1\r\n[Q2POD]\r\nSMARTWIFI = 1\r\n":            true,
+		"[Q2POD]\nSMARTWIFI=0\n":                                        false,
+		"[SYSSET]\nSMARTWIFI=1\n[Q2POD]\nAIRVOL=50\n":                   false, // another section's
+		"[SYSSET]\nWIFI=1\n":                                            false, // never set: off
+	} {
+		os.WriteFile(q2podConfig, []byte(text), 0o644)
+		if got := smartWiFi(); got == nil || *got != want {
+			t.Errorf("%q: %v, want %v", text, got, want)
+		}
+	}
+}

@@ -20,6 +20,7 @@ import { setAccent } from './accent.js';
 import { q2View } from './views/q2.js';
 import { eqView, checkEQ } from './views/eq.js';
 import { moveHome, keepOffline, learnTailnet } from './home.js';
+import { initLost } from './views/hotspot.js';
 
 const VIEWS = {
   mixes, mixPick, mix,
@@ -266,6 +267,7 @@ async function start() {
   findMixtape();
   player.onLibrary(onLibraryEvent);
   player.subscribe(connectionBanner);
+  initLost(); // on a phone, the Q2 out of reach: the hotspot
   // A page that shows what /api/info says (the Q2 page, Settings) hears when it changes.
   let infoSeen = player.info;
   player.subscribe(() => {

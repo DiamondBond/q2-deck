@@ -181,6 +181,8 @@ type homeJSON struct {
 	TailnetTry       []string `json:"tailnetTry"`
 	TailnetURL       *string  `json:"tailnetUrl"`
 	Prefer           string   `json:"prefer"` // "wifi" or "tailnet"
+	// Q2 Pod's Smart Wi-Fi, null where it can't be read: on, the Q2 stops looking for a hotspot.
+	SmartWiFi *bool `json:"smartWifi"`
 }
 
 func (w *web) homeState() homeJSON {
@@ -200,6 +202,7 @@ func (w *web) homeState() homeJSON {
 	case t.installed:
 		h.Tailscale = "installed"
 	}
+	h.SmartWiFi = smartWiFi()
 	h.TailnetTry = w.a.tailnetTry()
 	if h.TailnetTry == nil {
 		h.TailnetTry = []string{}

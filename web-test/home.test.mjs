@@ -1,7 +1,7 @@
 // node --test web-test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeOf, shouldMove, moveTarget, moveTo, deviceOf, isPhone, addSteps, runs } from '../web/js/home-core.js';
+import { placeOf, shouldMove, moveTarget, moveTo, deviceOf, isPhone, addSteps, runs, HOTSPOT_SHORTCUT, runShortcut, NEW_SHORTCUT, hotspotSteps, q2HotspotSteps } from '../web/js/home-core.js';
 
 test('placeOf: Wi-Fi addresses, .local, tailnets', () => {
   for (const h of ['192.168.1.50', '10.0.0.7', '172.16.4.2', '172.31.255.1', '169.254.3.3']) assert.equal(placeOf(h), 'lan', h);
@@ -88,4 +88,18 @@ test('moveTarget: Tailscale when preferred and reached, else the .local name fro
   assert.equal(moveTarget({ ...base, prefer: 'wifi', tailnetOk: true, localOk: false }), null); // reached, not preferred
   assert.equal(moveTarget({ ...base, standalone: true, prefer: 'tailnet', tailnetOk: true }), null);
   assert.equal(moveTarget({ ...base, tried: true }), null);
+});
+
+test('the hotspot button: its shortcut, run by name; the steps to make it; what the Q2 needs', () => {
+  assert.equal(HOTSPOT_SHORTCUT, 'Deck Hotspot');
+  assert.equal(runShortcut(HOTSPOT_SHORTCUT), 'shortcuts://run-shortcut?name=Deck%20Hotspot');
+  assert.equal(NEW_SHORTCUT, 'shortcuts://create-shortcut');
+  const steps = hotspotSteps();
+  assert.equal(steps.length, 4);
+  assert.match(steps[1].text, /\*\*Set Personal Hotspot\*\*/);
+  assert.match(steps[2].text, /\*\*Deck Hotspot\*\*/);
+  assert.equal(q2HotspotSteps(false).length, 1); // Smart Wi-Fi off: only join it once
+  assert.match(q2HotspotSteps(true)[1].text, /Turn off \*\*Smart Wi-Fi\*\*/);
+  assert.equal(q2HotspotSteps(true)[1].icon, 'warn');
+  assert.match(q2HotspotSteps(null)[1].text, /Keep \*\*Smart Wi-Fi\*\* off/);
 });

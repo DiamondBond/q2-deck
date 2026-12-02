@@ -39,8 +39,13 @@ function recompute() {
   emit();
 }
 
+let events = null;
+
+// Look for the Q2 often for ms, not backing off: it should be back soon.
+export const hurry = (ms) => events?.hurry(ms);
+
 export function startPlayer() {
-  return connectEvents({
+  events = connectEvents({
     on(type, data) {
       if (type === 'library') {
         for (const fn of libraryListeners) fn(data);
@@ -54,6 +59,7 @@ export function startPlayer() {
       emit();
     },
   });
+  return events;
 }
 
 // An overlay is re-checked now and then too: one answered whose server state never came.

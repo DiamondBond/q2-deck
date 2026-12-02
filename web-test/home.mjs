@@ -68,7 +68,7 @@ async function context(via, { userAgent, desktop = false } = {}) {
     ...(desktop ? { viewport: { width: 1280, height: 860 } } : { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }) });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`page: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error' && !/404|401|ERR_EMPTY_RESPONSE|ERR_CONNECTION_CLOSED/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/404|401|ERR_EMPTY_RESPONSE|ERR_CONNECTION_CLOSED|ERR_CONNECTION_RESET|ERR_SOCKET_NOT_CONNECTED|ERR_INCOMPLETE_CHUNKED_ENCODING|ERR_FAILED|Failed to launch 'shortcuts:/.test(m.text())) errors.push(`console: ${m.text()}`); });
   return { ctx, page };
 }
 
@@ -213,6 +213,70 @@ const tsSettings = `${CARD}/.tailscale/settings`;
 mkdirSync(`${CARD}/.tailscale`, { recursive: true });
 writeFileSync(`${CARD}/.tailscale/q2app`, 'name=Tailscale\nwifi=1\nrow=network\n');
 writeFileSync(tsSettings, 'hostname=q2-pod\nports=\napps=off\n');
+
+// A proxy that can lose the Q2 and find it again: down, every connection through it is cut.
+async function flaky() {
+  const p = await proxy();
+  const sockets = new Set();
+  p.server.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
+  p.down = false;
+  p.server.prependListener('request', (req) => { if (p.down) req.socket.destroy(); });
+  p.lose = () => { p.down = true; for (const s of sockets) s.destroy(); };
+  p.find = () => { p.down = false; };
+  return p;
+}
+
+{
+  writeFileSync('/tmp/deckdev/config.ini', '[SYSSET]\nWIFI=1\n[Q2POD]\nSMARTWIFI=1\n'); // the simulator's Q2 Pod settings
+  const via = await flaky();
+  const { ctx, page } = await context(via, { userAgent: UA.iphone });
+  const RUN = 'shortcuts://run-shortcut?name=Deck%20Hotspot';
+  // Shortcuts isn't here: a press on a link to it goes nowhere, and the page stays.
+  await page.route('shortcuts:**', (r) => r.abort()).catch(() => {});
+  await step('Away From Wi-Fi: the hotspot button’s guide, its Test, and Smart Wi-Fi said', async () => {
+    await page.goto(`http://${LOCAL}/?k=${KEY}#/settings`);
+    await page.evaluate(() => localStorage.removeItem('deck-hotspot'));
+    await page.reload();
+    await page.waitForSelector('.hotspot-btn', { timeout: 6000 });
+    assert.match(await page.textContent('.hotspot-btn'), /Hotspot Button\s*Set Up/);
+    await page.waitForFunction(() => /Smart Wi-Fi on the Q2\s*On/.test(document.body.innerText), null, { timeout: 4000 });
+    await page.click('.hotspot-btn');
+    await page.waitForSelector('.hotspot-dlg[open]');
+    const text = await page.textContent('.hotspot-dlg');
+    assert.match(text, /Set Personal Hotspot/);
+    assert.match(text, /Deck Hotspot/);
+    assert.match(text, /Turn off Smart Wi-Fi/);
+    assert.equal(await page.getAttribute('.hotspot-dlg a.btn:not(.primary)', 'href'), 'shortcuts://create-shortcut');
+    assert.equal(await page.getAttribute('.hotspot-dlg a.btn.primary', 'href'), RUN);
+    await page.click('.hotspot-dlg .btn.primary'); // Test
+    await page.waitForTimeout(500);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); // back from Shortcuts
+    await page.waitForFunction(() => /Did your hotspot turn on/.test(document.querySelector('.hotspot-dlg')?.textContent));
+    await page.click('.hotspot-dlg .btn.primary'); // Yes
+    await page.waitForFunction(() => !document.querySelector('.hotspot-dlg'));
+    assert.match(await page.textContent('.hotspot-btn'), /Ready/);
+  });
+
+  await step('the Q2 lost: the card, Turn On Hotspot, then back within seconds', async () => {
+    await page.goto(`http://${LOCAL}/#/albums`);
+    await page.waitForSelector('.vgrid .tile', { timeout: 6000 });
+    via.lose();
+    await page.waitForSelector('.lost:not([hidden])', { timeout: 15000 });
+    assert.match(await page.textContent('.lost'), /Can’t find your Q2.*Turn on your hotspot/);
+    assert.equal(await page.getAttribute('.lost a.btn.primary', 'href'), RUN);
+    await page.click('.lost .btn.primary');
+    await page.waitForFunction(() => /Waiting for the Q2 to join your hotspot/.test(document.querySelector('.lost').textContent));
+    assert.equal(new URL(page.url()).host, LOCAL); // still here, looking
+    const t0 = Date.now();
+    via.find();
+    await page.waitForFunction(() => document.querySelector('.lost').hidden, null, { timeout: 8000 });
+    const back = Date.now() - t0;
+    assert.ok(back < 4000, `took ${back} ms`);
+  });
+  await ctx.close();
+  via.server.close();
+  rmSync('/tmp/deckdev/config.ini', { force: true });
+}
 
 {
   const { ctx, page } = await context(noTailnet, { userAgent: UA.iphone });

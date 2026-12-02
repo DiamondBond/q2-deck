@@ -228,6 +228,30 @@ func (a *app) cameThroughTailnet(r *http.Request) {
 	a.mu.Unlock()
 }
 
+// q2podConfig is Q2 Pod's settings, which a card app may read but not write; tests point it elsewhere.
+var q2podConfig = "/mnt/data/config.ini"
+
+// smartWiFi is Q2 Pod's Smart Wi-Fi ([Q2POD] SMARTWIFI=1: Wi-Fi off after 5 minutes nothing needs it,
+// and the Q2 looks for no network meanwhile, a phone's hotspot included); nil where it can't be read.
+func smartWiFi() *bool {
+	b, err := os.ReadFile(q2podConfig)
+	if err != nil {
+		return nil
+	}
+	on, section := false, ""
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section = strings.ToUpper(strings.TrimSpace(line[1 : len(line)-1]))
+			continue
+		}
+		if k, v, ok := strings.Cut(line, "="); ok && section == "Q2POD" && strings.EqualFold(strings.TrimSpace(k), "SMARTWIFI") {
+			on = strings.TrimSpace(v) == "1"
+		}
+	}
+	return &on
+}
+
 // keepTailnet keeps origin as reached by a page, when it is Deck's at a Tailscale address.
 func (a *app) keepTailnet(origin string) bool {
 	o := tailnetOrigin(origin, a.port)

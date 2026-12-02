@@ -136,6 +136,7 @@ func main() {
 	debug.SetMemoryLimit(48 << 20)
 	q2.Card = o.card
 	if o.sim {
+		q2podConfig = filepath.Join(o.tmp, "config.ini") // Q2 Pod's settings, as a -sim run has them
 		os.MkdirAll(o.dir, 0o755)
 		os.MkdirAll(o.tmp, 0o755)
 	}
