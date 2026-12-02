@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Diamond Bond
+
+package main
+
+// Deck on a Home Screen. A page added to a phone's Home Screen is tied to the address it was added
+// from, and the QR code's is the Q2's IP, which the next router or hotspot changes. So Deck also
+// answers at a name, q2deck.local (internal/mdns), the same on any Wi-Fi: the page, opened at the
+// IP, moves itself there (web/js/home.js), and what is added from there keeps working. Signed in,
+// the manifest's start_url carries the key, so the icon signs itself in too. With Start with Wi-Fi,
+// Q2 Pod starts Deck as the Q2 joins Wi-Fi (q2app's wifi=1), so the icon finds it without a visit to
+// the Q2's Apps; Deck then stays on while Wi-Fi does instead of stopping when idle.
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/DiamondBond/q2-deck/internal/mdns"
+	"github.com/DiamondBond/q2-deck/internal/q2"
+)
+
+// defaultHost is the .local name a new config.json takes: -host's, else q2deck, or q2deck-sim for
+// -sim, so a computer working on Deck doesn't take the name from a Q2 on the same network.
+func defaultHost(o options) string {
+	switch {
+	case o.host != "" && o.host != "off" && mdns.ValidHost(o.host):
+		return strings.ToLower(o.host)
+	case o.sim:
+		return "q2deck-sim"
+	}
+	return "q2deck"
+}
+
+// newResponder answers for -host's name, else config.json's; nil with -host off.
+func (a *app) newResponder() *mdns.Responder {
+	host := a.set.Host
+	switch {
+	case a.opts.host == "off":
+		return nil
+	case a.opts.host != "":
+		host = defaultHost(a.opts)
+	}
+	return &mdns.Responder{
+		Host: host,
+		Addr: func() net.IP { return net.ParseIP(q2.LocalIP()) },
+		Renamed: func(h string) {
+			if a.opts.host != "" {
+				return // -host's: not config.json's to keep
+			}
+			a.mu.Lock()
+			a.set.Host = h
+			s := a.set
+			a.mu.Unlock()
+			saveSettings(a.opts.dir, s)
+		},
+		Logf: func(format string, args ...any) { fmt.Fprintf(os.Stderr, "q2-deck: "+format+"\n", args...) },
+	}
+}
+
+// localAddr is the page's address at its .local name while that is answered ("q2deck.local:8030"),
+// else "".
+func (a *app) localAddr() string {
+	if a.mdns == nil {
+		return ""
+	}
+	name := a.mdns.Name()
+	if name == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d", name, a.port)
+}
+
+// localOrigin is the page's origin at the .local name, answered yet or not: the page may ask it
+// (the CSP's connect-src).
+func (a *app) localOrigin() string {
+	if a.mdns == nil {
+		return ""
+	}
+	return fmt.Sprintf("http://%s.local:%d", a.mdns.Current(), a.port)
+}
+
+// followsWiFi is whether Q2 Pod starts and stops Deck with Wi-Fi: chosen, and a firmware that does it.
+func (a *app) followsWiFi() bool {
+	a.mu.Lock()
+	on := a.set.WiFi
+	a.mu.Unlock()
+	return on && a.bridge.Has("wifi")
+}
+
+// keepWiFi makes q2app say what config.json does, as an update of the app replaces q2app.
+func (a *app) keepWiFi() {
+	a.mu.Lock()
+	on := a.set.WiFi
+	a.mu.Unlock()
+	if q2appWiFi(a.opts.dir) != on {
+		setQ2appWiFi(a.opts.dir, on)
+	}
+}
+
+// setWiFi turns Start with Wi-Fi on or off: config.json, then q2app, which Q2 Pod reads at its next
+// look at the card's apps (Wi-Fi connecting, or a visit to Library → Apps).
+func (a *app) setWiFi(on bool) error {
+	a.mu.Lock()
+	a.set.WiFi = on
+	s := a.set
+	a.mu.Unlock()
+	if err := saveSettings(a.opts.dir, s); err != nil {
+		return err
+	}
+	return setQ2appWiFi(a.opts.dir, on)
+}
+
+// q2appWiFi is whether dir/q2app has wifi=1.
+func q2appWiFi(dir string) bool {
+	b, _ := os.ReadFile(filepath.Join(dir, "q2app"))
+	for _, line := range strings.Split(string(b), "\n") {
+		if k, v, _ := strings.Cut(strings.TrimRight(line, "\r"), "="); strings.TrimSpace(k) == "wifi" {
+			return strings.TrimSpace(v) == "1"
+		}
+	}
+	return false
+}
+
+// setQ2appWiFi puts wifi=1 in dir/q2app, or takes the wifi line out, the other lines as they were.
+// No q2app (a computer's run): nothing to do.
+func setQ2appWiFi(dir string, on bool) error {
+	path := filepath.Join(dir, "q2app")
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if k, _, _ := strings.Cut(line, "="); strings.TrimSpace(k) == "wifi" || line == "" {
+			continue
+		}
+		out = append(out, line)
+	}
+	if on {
+		out = append(out, "wifi=1")
+	}
+	text := strings.Join(out, "\n") + "\n"
+	if text == string(b) {
+		return nil
+	}
+	return q2.WriteFile(path, []byte(text))
+}
+
+// hello is public: which app this is and this run's mark, for the page to know the .local name
+// reaches this Deck before it moves there (another device could answer for it). Any page may ask.
+func (w *web) hello(rw http.ResponseWriter, r *http.Request) {
+	rw.Header().Set("Access-Control-Allow-Origin", "*")
+	reply(rw, http.StatusOK, map[string]string{"app": id, "boot": w.a.boot})
+}
+
+// homeJSON is GET /api/home's answer (docs/api.md, Home Screen).
+type homeJSON struct {
+	Local         *string `json:"local"` // "q2deck.local:8030", null while the name isn't answered
+	URL           *string `json:"url"`   // the address there that signs in
+	Boot          string  `json:"boot"`
+	StartWithWiFi bool    `json:"startWithWifi"`
+	FollowsWiFi   bool    `json:"followsWifi"` // the firmware starts card apps with Wi-Fi (caps: wifi)
+}
+
+func (w *web) homeState() homeJSON {
+	w.a.mu.Lock()
+	key, on := w.a.set.Key, w.a.set.WiFi
+	w.a.mu.Unlock()
+	h := homeJSON{Boot: w.a.boot, StartWithWiFi: on, FollowsWiFi: w.a.bridge.Has("wifi")}
+	if addr := w.a.localAddr(); addr != "" {
+		url := "http://" + addr + "/?k=" + key
+		h.Local, h.URL = &addr, &url
+	}
+	return h
+}
+
+func (w *web) home(rw http.ResponseWriter, r *http.Request) {
+	reply(rw, http.StatusOK, w.homeState())
+}
+
+// setHome takes {"startWithWifi": bool}.
+func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
+	var body struct {
+		StartWithWiFi *bool `json:"startWithWifi"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1024)).Decode(&body); err != nil || body.StartWithWiFi == nil {
+		refuse(rw, http.StatusBadRequest, "startWithWifi is true or false")
+		return
+	}
+	if err := w.a.setWiFi(*body.StartWithWiFi); err != nil {
+		refuse(rw, http.StatusInternalServerError, "The card couldn't be written")
+		return
+	}
+	h := w.homeState()
+	reply(rw, http.StatusOK, map[string]any{"ok": true, "startWithWifi": h.StartWithWiFi, "followsWifi": h.FollowsWiFi})
+}
+
+// manifest is web/manifest.webmanifest, its start_url carrying the key for a signed-in page, so
+// the icon added from it signs in by itself (iOS before 17.2 gives an added icon none of Safari's
+// cookies). Asked with the cookie only when the page's link says crossorigin="use-credentials".
+func (w *web) manifest(rw http.ResponseWriter, r *http.Request) {
+	base, ok := w.files.read("manifest.webmanifest")
+	var m map[string]any
+	if !ok || json.Unmarshal(base, &m) != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	if w.authed(r) {
+		w.a.mu.Lock()
+		m["start_url"] = "/?k=" + w.a.set.Key
+		w.a.mu.Unlock()
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	enc.Encode(m)
+	h := rw.Header()
+	h.Set("Content-Type", "application/manifest+json")
+	h.Set("Cache-Control", "no-store") // it differs by who asks
+	rw.Write(b.Bytes())
+}
+
+// csp is the page's policy: its own origin, and the .local name's for the page's look there.
+func (w *web) csp() string {
+	connect := "'self'"
+	if o := w.a.localOrigin(); o != "" {
+		connect += " " + o
+	}
+	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
+		"connect-src " + connect + "; manifest-src 'self'; font-src 'self'; worker-src 'self'; frame-src 'self'; " +
+		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+}

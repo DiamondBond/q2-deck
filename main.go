@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Diamond Bond
 
-// q2-deck is Deck, a Q2 Pod card app: turned on from the Q2's Library → Apps, it serves a remote to
-// a phone, tablet or computer on the same Wi-Fi, opened from the QR code (or the address and PIN)
-// the Q2 shows. The page shows what plays and controls it through the firmware's player interface
+// q2-deck is Deck, a Q2 Pod card app: turned on from the Q2's Library → Apps (or by Q2 Pod as Wi-Fi
+// connects, with Start with Wi-Fi), it serves a remote to a phone, tablet or computer on the same
+// Wi-Fi, opened from the QR code (or the address and PIN) the Q2 shows, and found again at
+// q2deck.local (internal/mdns), so a Home Screen icon keeps working (home.go). The page shows what plays and controls it through the firmware's player interface
 // (internal/player, docs/firmware.md), and browses and searches the card's music, which Deck reads
 // itself (internal/library). It runs from the card's .deck folder (copied to /tmp first, so the
 // card is never kept busy), and stops by itself after 15 minutes with no page open. The Q2 glue
@@ -27,6 +28,7 @@ import (
 	"github.com/DiamondBond/q2-deck/internal/art"
 	"github.com/DiamondBond/q2-deck/internal/library"
 	"github.com/DiamondBond/q2-deck/internal/live"
+	"github.com/DiamondBond/q2-deck/internal/mdns"
 	"github.com/DiamondBond/q2-deck/internal/player"
 	"github.com/DiamondBond/q2-deck/internal/q2"
 	"github.com/DiamondBond/q2-deck/internal/q2spot"
@@ -45,8 +47,11 @@ const (
 
 // settings is .deck/config.json.
 type settings struct {
-	Key string `json:"web_key"` // the QR code's: signs a page in
-	PIN string `json:"pin"`     // the Q2's screen's, typed with the address
+	Key  string `json:"web_key"` // the QR code's: signs a page in
+	PIN  string `json:"pin"`     // the Q2's screen's, typed with the address
+	Host string `json:"host"`    // the .local name's first label (home.go): kept, so an icon finds it again
+	// Q2 Pod starts Deck when Wi-Fi connects (q2app's wifi=1, home.go), and Deck doesn't stop when idle.
+	WiFi bool `json:"start_with_wifi,omitempty"`
 }
 
 // options are where things are: the card and /tmp on the Q2, folders of one's own on a computer.
@@ -54,6 +59,7 @@ type options struct {
 	dir, card, tmp string
 	web            string // the page's files from this folder rather than the binary's
 	fb             string // the framebuffer the screen mirror reads
+	host           string // the .local name, over config.json's; "off" for none
 	port           int
 	sim            bool
 	idle           time.Duration // unused this long, the app stops; 0 never
@@ -70,6 +76,8 @@ type app struct {
 	art    *art.Cache
 	sim    *sim.Sim
 	mirror *screen.Mirror
+	mdns   *mdns.Responder // nil with -host off
+	boot   string          // this run's: tells the page the .local name is this Deck (home.go)
 	browse string
 	port   int
 	ln     net.Listener
@@ -101,6 +109,7 @@ func main() {
 	flag.StringVar(&o.web, "web", "", "serve the page from this folder (for working on it)")
 	flag.StringVar(&o.fb, "fb", "/dev/fb0", "the framebuffer the screen mirror reads (-sim draws its own)")
 	flag.IntVar(&o.port, "port", 8030, "the page's port (the next free one if taken)")
+	flag.StringVar(&o.host, "host", "", "the .local name (q2deck.local): config.json's, else q2deck (-sim: q2deck-sim); off for none")
 	flag.BoolVar(&o.sim, "sim", false, "play a stand-in Q2 Pod player in -tmp, for a computer")
 	flag.DurationVar(&o.idle, "idle", 15*time.Minute, "stop after this long with no page open (0: never; -sim: never unless set)")
 	accent := flag.String("accent", "", "-sim's accent colour, rrggbb (447cdd is Cobalt); none by default")
@@ -148,7 +157,8 @@ func newApp(o options) *app {
 		opts:   o,
 		status: &q2.State{Path: o.tmpFile(".state")},
 		browse: o.tmpFile(".browse.sock"),
-		set:    loadSettings(o.dir),
+		set:    loadSettings(o.dir, defaultHost(o)),
+		boot:   q2.Key(12),
 		used:   time.Now(), // turned on counts as used
 		hub:    live.New("connected", "playback", "track", "volume", "output", "modes", "heart", "accent", "queue"),
 		art:    art.NewCache(filepath.Join(o.dir, "art")),
@@ -163,6 +173,7 @@ func newApp(o options) *app {
 		a.sim.EQ, a.sim.EQDone = a.eq.Req, a.eq.Done
 	}
 	a.mirror = screen.NewMirror(a.openScreen, func() bool { return a.bridge.Snapshot().Screen == "off" })
+	a.mdns = a.newResponder()
 	a.publish()
 	a.libraryChanged()
 	return a
@@ -180,6 +191,10 @@ func start(o options) (*app, error) {
 	go a.srv.Serve(a.ln)
 	a.writeState() // the code there before the browse socket answers: Q2 Pod opens it then
 	go q2spot.Serve(a.browse, a.device)
+	a.keepWiFi() // an App Store update brings the shipped q2app back
+	if a.mdns != nil {
+		a.goRun(a.mdns.Run)
+	}
 	a.goRun(a.lib.Run)
 	a.goRun(a.bridge.Run)
 	a.goRun(a.art.Run)
@@ -203,25 +218,32 @@ func (a *app) goRun(f func(stop <-chan struct{})) {
 	}()
 }
 
-// loadSettings reads config.json, making the key and PIN the first time; they stay, so a page
-// signed in once stays signed in.
-func loadSettings(dir string) settings {
+// loadSettings reads config.json, making the key, PIN and .local name the first time; they stay, so
+// a page signed in once stays signed in, and an icon on a Home Screen finds the same name.
+func loadSettings(dir, host string) settings {
 	var s settings
 	path := filepath.Join(dir, "config.json")
 	if b, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(b, &s)
 	}
-	if len(s.Key) < 12 || len(s.PIN) != 6 {
+	if len(s.Key) < 12 || len(s.PIN) != 6 || !mdns.ValidHost(s.Host) {
 		if len(s.Key) < 12 {
 			s.Key = q2.Key(12)
 		}
 		if len(s.PIN) != 6 {
 			s.PIN = q2.PIN(6)
 		}
-		b, _ := json.MarshalIndent(s, "", "  ")
-		q2.WriteFile(path, b) // without the card folder they last this run only
+		if !mdns.ValidHost(s.Host) {
+			s.Host = host
+		}
+		saveSettings(dir, s) // without the card folder they last this run only
 	}
 	return s
+}
+
+func saveSettings(dir string, s settings) error {
+	b, _ := json.MarshalIndent(s, "", "  ")
+	return q2.WriteFile(filepath.Join(dir, "config.json"), b)
 }
 
 // listen takes port, or the next free of the nine after it.
@@ -282,7 +304,7 @@ func (a *app) run() {
 			}
 			idle := time.Since(a.used)
 			a.mu.Unlock()
-			if a.opts.idle > 0 && idle > a.opts.idle {
+			if a.opts.idle > 0 && idle > a.opts.idle && !a.followsWiFi() {
 				a.shutdown()
 			}
 		}

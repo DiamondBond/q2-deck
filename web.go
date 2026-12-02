@@ -17,12 +17,7 @@ import (
 	"github.com/DiamondBond/q2-eq-studio/studio"
 )
 
-const (
-	cookieName = "q2deck"
-	csp        = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
-		"connect-src 'self'; manifest-src 'self'; font-src 'self'; worker-src 'self'; frame-src 'self'; " +
-		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-)
+const cookieName = "q2deck"
 
 // web is the page (web/) and a JSON API (docs/api.md) behind the key the QR code carries (or the
 // PIN on the Q2's screen), kept in a cookie. A change must carry X-Q2: 1, which a page elsewhere
@@ -40,6 +35,10 @@ func newWeb(a *app) http.Handler {
 	w := &web{a: a, files: loadPage(a.opts.web, deckPage)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", w.page)
+	mux.HandleFunc("GET /manifest.webmanifest", w.manifest)
+	mux.HandleFunc("GET /api/hello", w.hello)
+	mux.HandleFunc("GET /api/home", w.api(w.home))
+	mux.HandleFunc("POST /api/home", w.api(w.setHome))
 	mux.HandleFunc("POST /api/login", w.login)
 	mux.HandleFunc("GET /api/info", w.api(w.info))
 	mux.HandleFunc("GET /api/events", w.api(w.events))
@@ -66,7 +65,7 @@ func newWeb(a *app) http.Handler {
 	mux.Handle("/eq/", w.eq())
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		h := rw.Header()
-		h.Set("Content-Security-Policy", csp)
+		h.Set("Content-Security-Policy", w.csp())
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")

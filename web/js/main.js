@@ -19,6 +19,7 @@ import { settingsView } from './views/settings.js';
 import { setAccent } from './accent.js';
 import { q2View } from './views/q2.js';
 import { eqView, checkEQ } from './views/eq.js';
+import { moveHome, keepOffline } from './home.js';
 
 const VIEWS = {
   mixes, mixPick, mix,
@@ -252,10 +253,12 @@ async function start() {
   document.addEventListener('keydown', onKey);
   const eqChecked = checkEQ(); // known before the first page, which may be EQ's
 
+  keepOffline();
   // Asks for the PIN first, when it's needed: nothing else goes until it's in.
   try {
     player.info = await getInfo();
     lastLibState = player.info?.library?.state ?? null;
+    moveHome(); // to q2deck.local, from the QR code's IP, when the phone reaches it there
   } catch {
     // The banner says the Q2 is out of reach; the events reconnect when it's back.
   }

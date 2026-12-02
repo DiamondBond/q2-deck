@@ -1,4 +1,4 @@
-// Settings: the theme, the Q2's connection, the library and Deck's version.
+// Settings: the theme, the Q2's connection, the Home Screen, the library and Deck's version.
 
 import { $, h, icon } from '../dom.js';
 import { lib, rescan, getInfo } from '../library.js';
@@ -9,6 +9,7 @@ import { accentName } from '../accent-core.js';
 import { q2Accent, followingAccent, followAccent } from '../accent.js';
 import { page } from './common.js';
 import { eq } from './eq.js';
+import { homeState, setStartWithWifi, localReachable, place, standalone } from '../home.js';
 
 const OUTPUTS = { jack: 'Headphones', bluetooth: 'Bluetooth', usb: 'USB', airplay: 'AirPlay' };
 
@@ -17,10 +18,56 @@ function group(title, rows, foot) {
 }
 const row = (label, value, extra) => h('div.group-row', null, h('span.grow', null, label), value != null ? h('span.group-value', null, value) : null, extra || null);
 
+const WORKS = {
+  local: 'Any Wi-Fi the Q2 is on',
+  tailnet: 'Anywhere, with Tailscale on',
+  lan: 'This Wi-Fi only',
+  localhost: 'This computer',
+};
+
+// The Home Screen: where this address works, the one that works on any Wi-Fi, and Start with Wi-Fi.
+function homeGroup(home, reachable, redraw) {
+  const where = place();
+  const rows = [row('Works On', WORKS[where] || location.host)];
+  let foot = 'To add Deck: Share, then Add to Home Screen on an iPhone or iPad; ⋮, then Add to Home screen on Android.';
+  if (where === 'lan' && home?.local && reachable) {
+    rows.push(h('a.group-row.group-btn', { href: home.url }, icon('device'),
+      h('span.grow', null, 'Open at ', h('b', null, home.local)), icon('forward', 'chev')));
+    foot = standalone()
+      ? `This icon is tied to the Q2's address on this Wi-Fi. Open Deck at ${home.local} and add it from there to have one that works on any Wi-Fi.`
+      : `This address changes with the network. Add Deck to your Home Screen from ${home.local}, which works on any Wi-Fi the Q2 is on.`;
+  } else if (where === 'lan') {
+    foot = 'This address changes with the network: scan the Q2\'s code again on another Wi-Fi.';
+  }
+  if (home?.followsWifi) {
+    const sw = h('input.switch', { type: 'checkbox', role: 'switch', id: 'wifiStart', 'aria-describedby': 'wifiStartNote' });
+    sw.checked = !!home.startWithWifi;
+    sw.addEventListener('change', async () => {
+      sw.disabled = true;
+      try {
+        await setStartWithWifi(sw.checked);
+        toast(sw.checked ? 'Deck starts when the Q2 joins Wi-Fi' : 'Deck starts from the Q2’s Apps', 'ok');
+      } catch (error) {
+        sw.checked = !sw.checked;
+        toast(error.message, 'warn');
+      }
+      redraw();
+    });
+    rows.push(h('label.group-row.switch-row', { for: 'wifiStart' },
+      h('span.grow', null, h('span.group-label', null, 'Start with Wi-Fi'),
+        h('span.group-note', { id: 'wifiStartNote' }, 'The icon finds Deck without opening it on the Q2. Deck stays on while Wi-Fi is.')), sw));
+  } else if (home) {
+    rows.push(row('Start with Wi-Fi', 'Update Q2 Pod'));
+  }
+  return group('Home Screen', rows, foot);
+}
+
 export function settingsView() {
   const p = page({ title: 'Settings', back: null });
   const body = h('div.page-body.settings');
   p.el.append(body);
+  let home = null;
+  let reachable = false;
 
   let shownAccent;
   const draw = () => {
@@ -75,6 +122,7 @@ export function settingsView() {
         s?.output ? row('Output', OUTPUTS[s.output] || s.output) : null,
         eq.installed ? h('a.group-row.group-btn', { href: '#/eq' }, icon('eq'), h('span.grow', null, 'EQ'), icon('forward', 'chev')) : null,
       ], player.canPlay ? null : 'This Q2 Pod has no player interface yet, so Deck can browse the card but not play. Update Q2 Pod to play from here.'),
+      homeGroup(home, reachable, () => homeState().then((state) => { home = state; draw(); })),
       group('Library', [
         row('Songs', number(lib.tracks.length)),
         row('Albums', number(lib.albums.length)),
@@ -89,6 +137,11 @@ export function settingsView() {
     );
   };
   draw();
+  homeState({ fresh: true }).then(async (state) => {
+    home = state;
+    draw();
+    if (place() === 'lan' && state.local && (reachable = await localReachable())) draw();
+  }).catch(() => { /* the group shows what it can */ });
   const off = player.subscribe(() => {
     // Only what can change while it's open: the status line.
     const val = body.querySelector('.status-val');

@@ -11,6 +11,19 @@ The page (`web/`) talks to `q2-deck` on the Q2 over this API. It is plain HTTP a
 
 Errors are `{"error":"<sentence for a person>"}` with a 4xx/5xx status.
 
+## Home Screen
+
+- `GET /api/hello`, no sign-in, any origin (`Access-Control-Allow-Origin: *`): `{"app": "deck", "boot": "<this run's>"}`. The page at the Q2's IP asks it at the `.local` name before moving there, so it moves only to this Deck.
+- `GET /api/home`:
+
+  ```json
+  {"local": "q2deck.local:8030", "url": "http://q2deck.local:8030/?k=<key>", "boot": "…", "startWithWifi": false, "followsWifi": true}
+  ```
+
+  `local` and `url` are null until the name is Deck's (probed, no other device answering for it), and with `-host off`. `followsWifi`: the firmware starts card apps with Wi-Fi (the word `wifi` in `/tmp/q2-addon.caps`).
+- `POST /api/home` `{"startWithWifi": true}`: Start with Wi-Fi on or off; answers `{"ok": true, "startWithWifi": true, "followsWifi": true}`.
+- `GET /manifest.webmanifest`: with the cookie, its `start_url` is `/?k=<key>`, so an icon added from a signed-in page signs itself in. The page asks for it with `crossorigin="use-credentials"`; it is never cached.
+
 ## Info
 
 `GET /api/info`

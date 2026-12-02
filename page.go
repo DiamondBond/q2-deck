@@ -12,7 +12,9 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 )
 
@@ -26,6 +28,7 @@ var webFiles embed.FS
 type pageFiles struct {
 	files map[string]*pageFile // by path, "index.html" for /
 	disk  http.Handler         // -web's folder instead, served as it is
+	dir   string               // that folder
 }
 
 type pageFile struct {
@@ -40,7 +43,7 @@ var deckPage, _ = fs.Sub(webFiles, "web")
 // loadPage reads the page in sub, or the folder dir when it is given.
 func loadPage(dir string, sub fs.FS) *pageFiles {
 	if dir != "" {
-		return &pageFiles{disk: http.FileServer(http.Dir(dir))}
+		return &pageFiles{disk: http.FileServer(http.Dir(dir)), dir: dir}
 	}
 	p := &pageFiles{files: map[string]*pageFile{}}
 	fs.WalkDir(sub, ".", func(name string, d fs.DirEntry, err error) error {
@@ -88,6 +91,19 @@ func contentType(name string) string {
 
 func compressible(ctype string) bool {
 	return strings.HasPrefix(ctype, "text/") || strings.Contains(ctype, "json") || strings.Contains(ctype, "svg")
+}
+
+// read is the file name's bytes, from -web's folder as it is now when there is one.
+func (p *pageFiles) read(name string) ([]byte, bool) {
+	if p.disk != nil {
+		b, err := os.ReadFile(filepath.Join(p.dir, filepath.FromSlash(name)))
+		return b, err == nil
+	}
+	f, ok := p.files[name]
+	if !ok {
+		return nil, false
+	}
+	return f.body, true
 }
 
 func (p *pageFiles) serve(rw http.ResponseWriter, r *http.Request) {

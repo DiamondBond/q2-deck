@@ -2,6 +2,7 @@
   "name": "Deck",
   "short_name": "Deck",
   "description": "Play the Q2's music from any browser.",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
