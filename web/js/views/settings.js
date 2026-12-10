@@ -234,7 +234,7 @@ export function settingsView(route) {
     const follow = h('label.group-row.switch-row', { for: 'followAccent' },
       h('span.grow', null, h('span.group-label', null, 'Follow Q2 Accent'), note), sw);
 
-    body.replaceChildren(
+    body.replaceChildren(...[ // a group with nothing to show is null, which replaceChildren would print
       group('Appearance', [h('div.group-row', null, seg), follow],
         'Off, or without a colour from the Q2, Deck is black and white.'),
       group('Q2', [
@@ -262,7 +262,7 @@ export function settingsView(route) {
         h('button.group-row.group-btn', { type: 'button', onclick: () => $('keysDlg').showModal() }, icon('keys'), h('span.grow', null, 'Keyboard Shortcuts'), h('kbd', null, '?')))),
       h('p.about', null, h('img', { src: 'icon.svg', alt: '', width: 40, height: 40 }),
         h('span', null, h('b', null, 'Deck'), ` ${info?.version ? `version ${info.version}` : ''}`), h('span.muted', null, 'A card app for Q2 Pod on the Shanling Q2.')),
-    );
+    ].filter(Boolean));
   };
   draw();
   if (route?.query?.add === '1' && !askedToAdd && !standalone()) {

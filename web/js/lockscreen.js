@@ -86,6 +86,7 @@ function start() {
     audio.loop = true;
     audio.preload = 'auto';
     audio.addEventListener('pause', onSilencePaused);
+    audio.addEventListener('error', () => { if (status === 'on') stop('stopped'); }); // no pause comes with it
   }
   try {
     if (navigator.audioSession) navigator.audioSession.type = 'playback';
