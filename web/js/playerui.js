@@ -182,7 +182,9 @@ function mediaMeta(t, artUrl) {
   } catch { /* not this browser */ }
 }
 
-function mediaState(s) {
+// Also sent again every few seconds by lockscreen.js for a paused song: with its silence playing,
+// the phone moves the bar on.
+export function mediaState(s) {
   if (!('mediaSession' in navigator)) return;
   try {
     navigator.mediaSession.playbackState = s?.playback?.status === 'playing' ? 'playing' : s?.track ? 'paused' : 'none';

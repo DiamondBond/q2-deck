@@ -53,6 +53,10 @@ The page shows the song playing as Deck reads it from the card: its cover, its a
 
 Lyrics come from a `.lrc` file beside the song with the same name (`03 Song.flac`, `03 Song.lrc`), timed lines following the song, or else from the song's lyrics tag.
 
+### On the lock screen
+
+**Settings → Lock Screen Controls** (experimental, off by default) puts the Q2's song, art and progress on a phone's lock screen, in Control Center and on a paired watch, with play/pause, next, previous and scrubbing, which go to the Q2. A web page gets those only while it plays sound, so Deck plays silence on the phone while they're on: unmuted, on a loop it never pauses (a Home Screen web app paused for a few seconds can't be started again from the lock screen), which also keeps the page following the Q2 with the phone locked. It starts on a tap (the switch, then any tap in Deck), and ends after 15 minutes with the Q2 paused, a minute out of reach, or when other audio takes over or the phone's sound output changes (AirPods taken out, a Bluetooth speaker gone); a tap brings it back. While it's on, other audio on the phone stops, and it uses some battery. The phone may show Pause while the Q2 is paused (the silence plays on): the button plays it all the same.
+
 ### The library
 
 Albums are grouped by album artist and title, so a two-disc album in two folders is one album; songs with no album artist stay with their folder (a compilation's songs together, its artist **Various Artists**), and untagged songs make an album of their folder. Lists sort as the Q2's do, ignoring case and a leading "The". Covers are `cover.jpg`, `folder.jpg`, `front.jpg` or `album.jpg` in the album's folder (or `.png`, or any picture there), else the first song's own picture; the phone gets them made small, and they're kept in `.deck/art` for the next time. Playlists are the card's `.m3u` and `.m3u8` files, the Q2's own among them.

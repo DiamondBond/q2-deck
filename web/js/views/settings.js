@@ -13,12 +13,33 @@ import { homeState, setStartWithWifi, setPrefer, localReachable, tailnetReachabl
 import { addToHomeScreen, openAddSheet, addLabel, device } from './addhome.js';
 import { hotspotButton, hotspotReady, openHotspotGuide } from './hotspot.js';
 import { isPhone } from '../home-core.js';
+import { lockScreen, lockScreenSupported } from '../lockscreen.js';
 
 const OUTPUTS = { jack: 'Headphones', bluetooth: 'Bluetooth', usb: 'USB', airplay: 'AirPlay' };
 
 function group(title, rows, foot) {
   return h('section.group', null, title ? h('h2.group-title', null, title) : null, h('div.group-box', null, rows), foot ? h('p.group-foot', null, foot) : null);
 }
+// Lock Screen Controls: the switch, and what they're doing now.
+const LOCK_NOTE = {
+  off: 'Shows the Q2’s song on this phone’s lock screen and in Control Center, with play, pause and skip.',
+  armed: 'Tap anywhere in Deck to start them.',
+  on: 'On: lock this phone to see them.',
+  stopped: 'Stopped: the Q2 was idle or out of reach, or other audio played. Tap anywhere in Deck to start them again.',
+};
+// On a phone only: a computer has no lock screen, and its media keys work without the silence.
+// settingsView's one watcher keeps the note and the switch up to date.
+function lockScreenGroup() {
+  if (!lockScreenSupported() || !isPhone(device())) return null;
+  const sw = h('input.switch', { type: 'checkbox', role: 'switch', id: 'lockScreen', 'aria-describedby': 'lockScreenNote' });
+  sw.checked = lockScreen.wanted;
+  sw.addEventListener('change', () => lockScreen.set(sw.checked));
+  const note = h('span.group-note', { id: 'lockScreenNote' }, LOCK_NOTE[lockScreen.status] || LOCK_NOTE.off);
+  return group('Lock Screen', [
+    h('label.group-row.switch-row', { for: 'lockScreen' }, h('span.grow', null, h('span.group-label', null, 'Lock Screen Controls'), note), sw),
+  ], 'Experimental. A web page gets lock screen controls only while it plays sound, so Deck plays silence on this phone while they’re on: other audio here stops, it uses some battery, and they go after 15 minutes with the Q2 paused or a minute out of reach.');
+}
+
 const row = (label, value, extra) => h('div.group-row', null, h('span.grow', null, label), value != null ? h('span.group-value', null, value) : null, extra || null);
 
 const WORKS = {
@@ -223,6 +244,7 @@ export function settingsView(route) {
         s?.output ? row('Output', OUTPUTS[s.output] || s.output) : null,
         eq.installed ? h('a.group-row.group-btn', { href: '#/eq' }, icon('eq'), h('span.grow', null, 'EQ'), icon('forward', 'chev')) : null,
       ], player.canPlay ? null : 'This Q2 Pod has no player interface yet, so Deck can browse the card but not play. Update Q2 Pod to play from here.'),
+      player.canPlay ? lockScreenGroup() : null,
       homeGroup(home, reachable, reached, () => homeState().then(async (state) => {
         home = state;
         reached = state.prefer === 'tailnet' && await tailnetReachable();
@@ -264,5 +286,11 @@ export function settingsView(route) {
     if (val.lastChild.textContent !== text || shownAccent !== q2Accent()) draw();
   });
   const offLib = lib.onChange(draw);
-  return { el: p.el, destroy: () => { off(); offLib(); offInstall(); }, onInfo: draw };
+  const offLock = lockScreen.onChange((st) => {
+    const note = p.el.querySelector('#lockScreenNote');
+    if (note) note.textContent = LOCK_NOTE[st] || LOCK_NOTE.off;
+    const sw = p.el.querySelector('#lockScreen');
+    if (sw) sw.checked = lockScreen.wanted;
+  });
+  return { el: p.el, destroy: () => { off(); offLib(); offInstall(); offLock(); }, onInfo: draw };
 }

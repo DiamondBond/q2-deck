@@ -372,7 +372,7 @@ func (w *web) manifest(rw http.ResponseWriter, r *http.Request) {
 // may go to any host on Deck's port: GET /api/hello, which the page sends no cookie to.
 func (w *web) csp() string {
 	connect := fmt.Sprintf("'self' http://*:%d https://*:%d", w.a.port, w.a.port)
-	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
+	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; " +
 		"connect-src " + connect + "; manifest-src 'self'; font-src 'self'; worker-src 'self'; frame-src 'self'; " +
 		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }

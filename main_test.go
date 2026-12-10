@@ -132,7 +132,7 @@ func TestSignIn(t *testing.T) {
 	}
 	rw = do(h, "GET", "/", "", nil, false)
 	if p := rw.Header().Get("Content-Security-Policy"); rw.Code != 200 || !strings.Contains(p, "connect-src 'self' http://*:") ||
-		!strings.HasPrefix(p, "default-src 'none'; script-src 'self';") || rw.Header().Get("Cache-Control") != "no-cache" {
+		!strings.Contains(p, "media-src blob:") || !strings.HasPrefix(p, "default-src 'none'; script-src 'self';") || rw.Header().Get("Cache-Control") != "no-cache" {
 		t.Fatalf("page: %d %v", rw.Code, rw.Header())
 	}
 }
