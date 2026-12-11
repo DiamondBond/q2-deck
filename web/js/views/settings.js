@@ -172,7 +172,7 @@ function homeGroup(home, reachable, reached, redraw) {
       });
       rows.push(h('label.group-row.switch-row', { for: 'wifiKeep' },
         h('span.grow', null, h('span.group-label', null, 'Keep Wi-Fi On'),
-          h('span.group-note', { id: 'wifiKeepNote' }, 'With Smart Wi-Fi on, the Q2 keeps Wi-Fi on while it’s connected, so Deck can always be reached. It uses more battery.')), keep));
+          h('span.group-note', { id: 'wifiKeepNote' }, 'With Smart Wi-Fi on, the Q2 keeps Wi-Fi on while it’s connected, so Deck can be reached. Standby and Auto Power-Off still apply. It uses more battery.')), keep));
     }
   } else if (home) {
     rows.push(row('Start with Wi-Fi', 'Update Q2 Pod'));

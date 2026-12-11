@@ -87,7 +87,8 @@ func (a *app) followsWiFi() bool {
 	return on && a.bridge.Has("wifi")
 }
 
-// keepWiFi makes q2app say what config.json does, as an update of the app replaces q2app.
+// keepWiFi makes q2app say what config.json does, as an update of the app replaces q2app (Start
+// with Wi-Fi; Keep Wi-Fi On is setKeepWiFi).
 func (a *app) keepWiFi() {
 	a.mu.Lock()
 	on := a.set.WiFi
