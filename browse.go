@@ -11,8 +11,8 @@ import (
 )
 
 // device answers the Q2's page (Q2SPOT/1): a row that shows the QR code again, Start with Wi-Fi
-// where the firmware can (home.go), the library's state, and a word when the firmware can't take the
-// phone's commands. "refresh" asks again every 2 s, so a Wi-Fi link and the scan's progress show.
+// and, with it on, Keep Wi-Fi On where the firmware can (home.go), the library's state, and a word
+// when the firmware can't take the phone's commands. "refresh" asks again every 2 s, so a Wi-Fi link and the scan's progress show.
 func (a *app) device(req q2spot.Request) q2spot.Reply {
 	a.touch(false)
 	switch req.Op {
@@ -28,6 +28,17 @@ func (a *app) device(req q2spot.Request) q2spot.Reply {
 			return q2spot.Reply{Message: "Deck starts when the Q2 joins Wi-Fi"}
 		}
 		return q2spot.Reply{Message: "Deck starts from Apps, and stops when unused"}
+	case "wifihold":
+		a.mu.Lock()
+		on := !a.set.KeepWiFi
+		a.mu.Unlock()
+		if err := a.setKeepWiFi(on); err != nil {
+			return q2spot.Fail(q2spot.Error, "The card couldn't be written")
+		}
+		if on {
+			return q2spot.Reply{Message: "Smart Wi-Fi leaves Wi-Fi on while Deck runs"}
+		}
+		return q2spot.Reply{Message: "Smart Wi-Fi can turn Wi-Fi off, and Deck with it"}
 	default:
 		return q2spot.Fail(q2spot.Unsupported, "Update Deck on the card")
 	}
@@ -42,9 +53,12 @@ func (a *app) device(req q2spot.Request) q2spot.Reply {
 	rows := []q2spot.Row{open}
 	if a.bridge.Has("wifi") {
 		a.mu.Lock()
-		on := a.set.WiFi
+		on, keep := a.set.WiFi, a.set.KeepWiFi
 		a.mu.Unlock()
 		rows = append(rows, toggle(a.bridge.Has("switch"), "wifi", "Start with Wi-Fi", on))
+		if on && a.bridge.Has("wifihold") {
+			rows = append(rows, toggle(a.bridge.Has("switch"), "wifihold", "Keep Wi-Fi On", keep))
+		}
 	}
 	rows = append(rows, q2spot.Row{Kind: "info", Title: "Library", Subtitle: librarySummary(a.lib)})
 	if !a.bridge.Capable() {

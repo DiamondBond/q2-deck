@@ -114,6 +114,18 @@ func (a *app) setWiFi(on bool) error {
 	return setQ2appWiFi(a.opts.dir, on)
 }
 
+// setKeepWiFi turns Keep Wi-Fi On on or off: config.json, then the status file the Q2 reads.
+func (a *app) setKeepWiFi(on bool) error {
+	a.mu.Lock()
+	a.set.KeepWiFi = on
+	a.mu.Unlock()
+	if err := a.persist(); err != nil {
+		return err
+	}
+	a.writeState()
+	return nil
+}
+
 // q2appWiFi is whether dir/q2app has wifi=1.
 func q2appWiFi(dir string) bool {
 	b, _ := os.ReadFile(filepath.Join(dir, "q2app"))
@@ -172,6 +184,8 @@ type homeJSON struct {
 	ID            string  `json:"id"` // this Deck's, as /api/hello says it
 	StartWithWiFi bool    `json:"startWithWifi"`
 	FollowsWiFi   bool    `json:"followsWifi"` // the firmware starts card apps with Wi-Fi (caps: wifi)
+	KeepWiFi      bool    `json:"keepWifi"`
+	HoldsWiFi     bool    `json:"holdsWifi"` // the firmware keeps Wi-Fi on for an app that asks (caps: wifihold)
 	// Tailscale (tailnet.go): "none", "installed" (not sharing apps' pages), "restart" (Use Tailscale
 	// turned sharing on; the app takes it at its next start) or "sharing"; Deck's address there,
 	// reached by a page (confirmed) or guessed, every address to look at, the sign-in address; and the
@@ -191,10 +205,10 @@ type homeJSON struct {
 
 func (w *web) homeState() homeJSON {
 	w.a.mu.Lock()
-	key, on, prefer, shared, deck, hotspot := w.a.set.Key, w.a.set.WiFi, w.a.set.Prefer, w.a.shared, w.a.set.ID, w.a.set.Hotspot
+	key, on, keep, prefer, shared, deck, hotspot := w.a.set.Key, w.a.set.WiFi, w.a.set.KeepWiFi, w.a.set.Prefer, w.a.shared, w.a.set.ID, w.a.set.Hotspot
 	w.a.mu.Unlock()
-	h := homeJSON{Boot: w.a.boot, ID: deck, StartWithWiFi: on, FollowsWiFi: w.a.bridge.Has("wifi"), Tailscale: "none", Prefer: "wifi",
-		TailscaleOnline: tailnetConnected(), HotspotButton: hotspot}
+	h := homeJSON{Boot: w.a.boot, ID: deck, StartWithWiFi: on, FollowsWiFi: w.a.bridge.Has("wifi"), KeepWiFi: keep,
+		HoldsWiFi: w.a.bridge.Has("wifihold"), Tailscale: "none", Prefer: "wifi", TailscaleOnline: tailnetConnected(), HotspotButton: hotspot}
 	if addr := w.a.localAddr(); addr != "" {
 		url := "http://" + addr + "/?k=" + key
 		h.Local, h.URL = &addr, &url
@@ -226,13 +240,14 @@ func (w *web) home(rw http.ResponseWriter, r *http.Request) {
 	reply(rw, http.StatusOK, w.homeState())
 }
 
-// setHome takes any of {"startWithWifi": bool}, {"tailnet": origin}, a Tailscale address a page has
-// reached Deck at, {"prefer": "wifi" | "tailnet"}: Tailscale, with {"share": true}, turns on the Tailscale app's
+// setHome takes any of {"startWithWifi": bool}, {"keepWifi": bool}, {"tailnet": origin}, a
+// Tailscale address a page has reached Deck at, {"prefer": "wifi" | "tailnet"}: Tailscale, with {"share": true}, turns on the Tailscale app's
 // sharing where it is off, and takes over the Q2's code once a page has reached Deck there; and
 // {"hotspotButton": bool}, the phone's hotspot shortcut made. It answers the state.
 func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
 	var body struct {
 		StartWithWiFi *bool   `json:"startWithWifi"`
+		KeepWiFi      *bool   `json:"keepWifi"`
 		Tailnet       *string `json:"tailnet"`
 		Prefer        *string `json:"prefer"`
 		Share         bool    `json:"share"` // the person said yes to sharing every card app's page
@@ -240,8 +255,8 @@ func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
 	}
 	err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 2048)).Decode(&body)
 	switch {
-	case err != nil || (body.StartWithWiFi == nil && body.Tailnet == nil && body.Prefer == nil && body.Hotspot == nil):
-		refuse(rw, http.StatusBadRequest, "startWithWifi, tailnet, prefer or hotspotButton")
+	case err != nil || (body.StartWithWiFi == nil && body.KeepWiFi == nil && body.Tailnet == nil && body.Prefer == nil && body.Hotspot == nil):
+		refuse(rw, http.StatusBadRequest, "startWithWifi, keepWifi, tailnet, prefer or hotspotButton")
 		return
 	case body.Prefer != nil && *body.Prefer != "wifi" && *body.Prefer != "tailnet":
 		refuse(rw, http.StatusBadRequest, "prefer is wifi or tailnet")
@@ -282,6 +297,12 @@ func (w *web) setHome(rw http.ResponseWriter, r *http.Request) {
 	}
 	if body.StartWithWiFi != nil {
 		if err := w.a.setWiFi(*body.StartWithWiFi); err != nil {
+			refuse(rw, http.StatusInternalServerError, "The card couldn't be written")
+			return
+		}
+	}
+	if body.KeepWiFi != nil {
+		if err := w.a.setKeepWiFi(*body.KeepWiFi); err != nil {
 			refuse(rw, http.StatusInternalServerError, "The card couldn't be written")
 			return
 		}

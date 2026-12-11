@@ -9,7 +9,7 @@ import { accentName } from '../accent-core.js';
 import { q2Accent, followingAccent, followAccent } from '../accent.js';
 import { page } from './common.js';
 import { eq } from './eq.js';
-import { homeState, setStartWithWifi, setPrefer, localReachable, tailnetReachable, goTo, place, standalone, onInstallChange } from '../home.js';
+import { homeState, setStartWithWifi, setKeepWifi, setPrefer, localReachable, tailnetReachable, goTo, place, standalone, onInstallChange } from '../home.js';
 import { addToHomeScreen, openAddSheet, addLabel, device } from './addhome.js';
 import { hotspotButton, hotspotReady, openHotspotGuide } from './hotspot.js';
 import { isPhone } from '../home-core.js';
@@ -156,6 +156,24 @@ function homeGroup(home, reachable, reached, redraw) {
     rows.push(h('label.group-row.switch-row', { for: 'wifiStart' },
       h('span.grow', null, h('span.group-label', null, 'Start with Wi-Fi'),
         h('span.group-note', { id: 'wifiStartNote' }, 'The icon finds Deck without opening it on the Q2. Deck stays on while Wi-Fi is.')), sw));
+    if (home.startWithWifi && home.holdsWifi) {
+      const keep = h('input.switch', { type: 'checkbox', role: 'switch', id: 'wifiKeep', 'aria-describedby': 'wifiKeepNote' });
+      keep.checked = !!home.keepWifi;
+      keep.addEventListener('change', async () => {
+        keep.disabled = true;
+        try {
+          await setKeepWifi(keep.checked);
+          toast(keep.checked ? 'Smart Wi-Fi leaves Wi-Fi on while Deck runs' : 'Smart Wi-Fi can turn Wi-Fi off, and Deck with it', 'ok');
+        } catch (error) {
+          keep.checked = !keep.checked;
+          toast(error.message, 'warn');
+        }
+        redraw();
+      });
+      rows.push(h('label.group-row.switch-row', { for: 'wifiKeep' },
+        h('span.grow', null, h('span.group-label', null, 'Keep Wi-Fi On'),
+          h('span.group-note', { id: 'wifiKeepNote' }, 'With Smart Wi-Fi on, the Q2 keeps Wi-Fi on while it’s connected, so Deck can always be reached. It uses more battery.')), keep));
+    }
   } else if (home) {
     rows.push(row('Start with Wi-Fi', 'Update Q2 Pod'));
   }

@@ -55,6 +55,9 @@ type settings struct {
 	Host string `json:"host"`    // the .local name's first label (home.go): kept, so an icon finds it again
 	// Q2 Pod starts Deck when Wi-Fi connects (q2app's wifi=1, home.go), and Deck doesn't stop when idle.
 	WiFi bool `json:"start_with_wifi,omitempty"`
+	// Keep Wi-Fi On: with Start with Wi-Fi, Deck asks Q2 Pod's Smart Wi-Fi to leave Wi-Fi on while it
+	// runs (wifi_hold=1 in the status file, caps word wifihold). Off, Smart Wi-Fi turns it off as before.
+	KeepWiFi bool `json:"keep_wifi,omitempty"`
 	// Deck's address on the tailnet, once a page has reached it there (tailnet.go), and whether Deck
 	// opens there: "tailnet", or "" for the Wi-Fi's.
 	Tailnet string `json:"tailnet,omitempty"`
@@ -341,8 +344,9 @@ func (a *app) run() {
 }
 
 // writeState is what the Q2 reads (addon.c's qr_open and poll_one): the page's address, PIN and QR
-// code, and whether to hold standby off. Preferring Tailscale (tailnet.go), the code is the tailnet's
-// address, which a phone with Tailscale on reaches from anywhere.
+// code, whether to hold standby off, and whether to hold Wi-Fi on (Keep Wi-Fi On, home.go).
+// Preferring Tailscale (tailnet.go), the code is the tailnet's address, which a phone with Tailscale
+// on reaches from anywhere.
 func (a *app) writeState() {
 	ip := q2.LocalIP()
 	a.mu.Lock()
@@ -368,6 +372,10 @@ func (a *app) writeState() {
 	if !a.cmdAt.IsZero() && time.Since(a.cmdAt) < holdFor {
 		hold = "1"
 	}
+	wifiHold := "0"
+	if a.set.WiFi && a.set.KeepWiFi {
+		wifiHold = "1"
+	}
 	a.status.Write(map[string]string{"addr": shown, "pin": a.set.PIN, "qr": a.qrHex,
-		"qrsize": fmt.Sprint(a.qrSize), "note": note, "hold": hold})
+		"qrsize": fmt.Sprint(a.qrSize), "note": note, "hold": hold, "wifi_hold": wifiHold})
 }

@@ -123,6 +123,29 @@ const groupText = (page) => page.evaluate(() => [...document.querySelectorAll('.
     assert.equal(JSON.parse(readFileSync(`${DIR}/config.json`, 'utf8')).start_with_wifi === true, before);
   });
 
+  await step('Keep Wi-Fi On: shown with Start with Wi-Fi on, saves, and goes with it', async () => {
+    const cfg = () => JSON.parse(readFileSync(`${DIR}/config.json`, 'utf8'));
+    const settled = (id, want) => page.waitForFunction(([i, w]) => document.getElementById(i)?.checked === w && !document.getElementById(i).disabled, [id, want]);
+    const start0 = cfg().start_with_wifi === true;
+    if (!start0) { await page.click('label[for=wifiStart]'); await settled('wifiStart', true); }
+    await page.locator('#wifiKeep').waitFor({ timeout: 4000 });
+    assert.equal(await page.locator('#wifiKeep').isChecked(), false);
+    await page.click('label[for=wifiKeep]');
+    await settled('wifiKeep', true);
+    await page.waitForTimeout(200);
+    assert.equal(cfg().keep_wifi, true);
+    assert.match(readFileSync(STATE, 'utf8'), /^wifi_hold=1$/m);
+    await page.click('label[for=wifiKeep]');
+    await settled('wifiKeep', false);
+    await page.waitForTimeout(200);
+    assert.equal(cfg().keep_wifi, undefined);
+    assert.match(readFileSync(STATE, 'utf8'), /^wifi_hold=0$/m);
+    await page.click('label[for=wifiStart]');
+    await settled('wifiStart', false);
+    assert.equal(await page.locator('#wifiKeep').count(), 0);
+    if (start0) { await page.click('label[for=wifiStart]'); await settled('wifiStart', true); }
+  });
+
   await step('Back to the Wi-Fi address stays there', async () => {
     await page.goto(`http://${WIFI}/#/albums`);
     await page.waitForTimeout(3500);

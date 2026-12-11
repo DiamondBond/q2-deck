@@ -22,6 +22,7 @@ The Q2 stays awake for two minutes after the phone last played, paused or turned
 | --- | --- |
 | Open on Your Phone | The address and PIN; shows the QR code |
 | Start with Wi-Fi | Q2 Pod starts Deck as the Q2 joins Wi-Fi (on a Q2 Pod that can) |
+| Keep Wi-Fi On | With Start with Wi-Fi on: Smart Wi-Fi leaves Wi-Fi on while Deck runs (Q2 Pod 2.0.0 or later) |
 | Library | How many songs and albums, or how far reading the card has got |
 | No player control | This Q2 Pod can't take the phone's commands: update it |
 
@@ -31,7 +32,7 @@ The QR code holds the Q2's address on this Wi-Fi, which the next network changes
 
 **Settings → Home Screen → Add to Home Screen** does it. It goes to q2deck.local first if the page isn't there yet, then shows the browser's own Install where there is one (Chrome and Edge, on a secure address such as Tailscale's HTTPS), or else the steps for that phone and browser: Safari on an iPhone or iPad (⋯, Share, Add to Home Screen, Add, as iOS 26 has it), Chrome, Samsung Internet and Firefox on Android, and other browsers on iOS. On a computer it shows a code to scan with the phone, which opens Deck there, signed in, and the computer's own steps. The group also says where the address in use works.
 
-Turn on **Start with Wi-Fi** (on the Q2's Deck page, or in Settings) and Q2 Pod starts Deck whenever the Q2 joins Wi-Fi, so the icon finds it with no visit to Library → Apps. Deck then stays on while Wi-Fi is, rather than stopping when unused; with **Smart Wi-Fi** on (System settings → Power), Wi-Fi itself still goes off after 5 minutes with nothing using it, and Deck with it. Smart Wi-Fi counts only what the Q2 itself uses, so a phone using Deck doesn't keep the Wi-Fi on. After an App Store update, Deck starts with Wi-Fi again once it has been opened on the Q2.
+Turn on **Start with Wi-Fi** (on the Q2's Deck page, or in Settings) and Q2 Pod starts Deck whenever the Q2 joins Wi-Fi, so the icon finds it with no visit to Library → Apps. Deck then stays on while Wi-Fi is, rather than stopping when unused; with **Smart Wi-Fi** on (System settings → Power), Wi-Fi itself still goes off after 5 minutes with nothing using it, and Deck with it. Smart Wi-Fi counts only what the Q2 itself uses, so a phone using Deck doesn't keep the Wi-Fi on, unless you also turn on **Keep Wi-Fi On** (Q2 Pod 2.0.0 or later): Smart Wi-Fi then leaves Wi-Fi on while the Q2 is connected, so Deck can always be reached, at the cost of battery. It is off at first, so Smart Wi-Fi wins until you turn it on, and it doesn't turn Wi-Fi back on or keep the Q2 looking for a network it has lost. After an App Store update, Deck starts with Wi-Fi again once it has been opened on the Q2.
 
 - The name is `.local`, which iOS, macOS, Windows and current Android look up on the Wi-Fi itself (multicast DNS). An Android phone sharing its own hotspot looks up nothing there, nor does an older Android or a network that blocks multicast: the page then stays at the code's address, which works as before.
 - Another device already called q2deck makes Deck take q2deck-2, and keep it (`.deck/config.json`'s `host`).
@@ -89,7 +90,7 @@ The page talks to Deck over a plain HTTP and JSON API, described in [docs/api.md
 
 The EQ reads and writes the card as EQ Studio does: its presets are EQ Studio's `.eq-studio/presets.json.gz`, and those saved go to `EQ/`.
 
-On the card: `.deck/config.json` holds the code's key and the PIN, made the first time and kept, so a phone signed in once stays signed in (delete the file for new ones), the `.local` name (`host`) and Start with Wi-Fi (`start_with_wifi`, which Deck also writes into its `q2app` as `wifi=1`). `.deck/library.cache` is what Deck read from each song, and `.deck/art/` the small covers; both may be deleted at any time and are made again.
+On the card: `.deck/config.json` holds the code's key and the PIN, made the first time and kept, so a phone signed in once stays signed in (delete the file for new ones), the `.local` name (`host`) Start with Wi-Fi (`start_with_wifi`, which Deck also writes into its `q2app` as `wifi=1`) and Keep Wi-Fi On (`keep_wifi`, asked of Q2 Pod as `wifi_hold=1` in Deck's status file). `.deck/library.cache` is what Deck read from each song, and `.deck/art/` the small covers; both may be deleted at any time and are made again.
 
 ## Building
 

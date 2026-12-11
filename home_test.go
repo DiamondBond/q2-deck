@@ -17,6 +17,7 @@ import (
 
 	"github.com/DiamondBond/q2-deck/internal/mdns"
 	"github.com/DiamondBond/q2-deck/internal/player"
+	"github.com/DiamondBond/q2-deck/internal/q2"
 	"github.com/DiamondBond/q2-deck/internal/q2spot"
 	"github.com/DiamondBond/q2-deck/internal/qr"
 )
@@ -150,6 +151,75 @@ func TestStartWithWiFi(t *testing.T) {
 	os.WriteFile(caps, []byte("player wifi\n"), 0o644)
 	if rows := a.device(q2spot.Request{Op: "menu"}).Rows; rows[1] != (q2spot.Row{Kind: "action", URI: "wifi", Title: "Start with Wi-Fi", Subtitle: "Off"}) {
 		t.Fatalf("action: %+v", rows[1])
+	}
+}
+
+func TestKeepWiFi(t *testing.T) {
+	a, h := testApp(t, false)
+	c := signedIn(a)
+	caps := player.FilesIn(a.opts.tmp, id).Caps
+	wifiHold := func() string {
+		b, _ := os.ReadFile(a.status.Path)
+		for _, line := range strings.Split(string(b), "\n") {
+			if v, ok := strings.CutPrefix(line, "wifi_hold="); ok {
+				return v
+			}
+		}
+		return ""
+	}
+
+	// Firmware that holds Wi-Fi, Start with Wi-Fi off: no row, as Deck's run holds the radio anyway.
+	os.WriteFile(caps, []byte("player switch wifi wifihold\n"), 0o644)
+	if rows := a.device(q2spot.Request{Op: "menu"}).Rows; len(rows) != 3 || rows[2].Title != "Library" {
+		t.Fatalf("rows with Start with Wi-Fi off: %+v", rows)
+	}
+	a.setWiFi(true)
+	if rows := a.device(q2spot.Request{Op: "menu"}).Rows; rows[2] != (q2spot.Row{Kind: "switch", URI: "wifihold", Title: "Keep Wi-Fi On", Subtitle: "off"}) {
+		t.Fatalf("switch: %+v", rows)
+	}
+	a.writeState()
+	if got := homeOf(t, do(h, "GET", "/api/home", "", c, false).Body.String()); got.KeepWiFi || !got.HoldsWiFi || wifiHold() != "0" {
+		t.Fatalf("off by default: %+v %q", got, wifiHold())
+	}
+
+	// On from the Q2's switch: kept in config.json, asked for in the status file at once.
+	if r := a.device(q2spot.Request{Op: "wifihold"}); r.Status != "" || !strings.Contains(r.Message, "leaves Wi-Fi on") {
+		t.Fatalf("on: %+v", r)
+	}
+	if s := loadSettings(a.opts.dir, "x"); !s.KeepWiFi || wifiHold() != "1" {
+		t.Fatalf("kept %v, asked %q", s.KeepWiFi, wifiHold())
+	}
+
+	// Start with Wi-Fi off: Deck no longer asks, as one started from Apps already holds the radio.
+	a.setWiFi(false)
+	if a.writeState(); wifiHold() != "0" {
+		t.Fatal("asked without Start with Wi-Fi")
+	}
+	a.setWiFi(true)
+
+	// The firmware reads the status file's first 1,534 bytes: the ask is inside them with the
+	// longest code, a tailnet's HTTPS name.
+	if q2.LocalIP() != "" {
+		a.mu.Lock()
+		a.set.Prefer, a.set.Tailnet = "tailnet", "https://"+strings.Repeat("q", 63)+"."+strings.Repeat("t", 40)+".ts.net:8030"
+		a.mu.Unlock()
+		a.writeState()
+		b, _ := os.ReadFile(a.status.Path)
+		if i := strings.Index(string(b), "wifi_hold=1\n"); i < 0 || i+len("wifi_hold=1\n") > 1534 {
+			t.Fatalf("wifi_hold at %d of %d bytes", i, len(b))
+		}
+	}
+
+	// Off from Settings.
+	rw := do(h, "POST", "/api/home", `{"keepWifi":false}`, c, true)
+	if got := homeOf(t, rw.Body.String()); rw.Code != 200 || got.KeepWiFi || wifiHold() != "0" {
+		t.Fatalf("off: %d %s", rw.Code, rw.Body)
+	}
+
+	// Firmware without the word: no row.
+	os.WriteFile(caps, []byte("player switch wifi\n"), 0o644)
+	if rows := a.device(q2spot.Request{Op: "menu"}).Rows; rows[2].Title != "Library" {
+		t.Fatalf("rows without wifihold: %+v", rows)
 	}
 }
 
