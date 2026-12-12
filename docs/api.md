@@ -137,11 +137,11 @@ The whole index, for the page to keep (IndexedDB) and search on its own. Sent gz
   "etag": "\"a1b2\"",
   "artists": [{"id": "1b2c3d4e", "name": "Artist"}],
   "albums": [{"id": "77aa01bc", "title": "Album", "artist": "Artist", "artistId": "1b2c3d4e", "year": 2001, "genre": "Rock", "art": true}],
-  "tracks": [{"id": "9f3c1a0b2d4e", "t": "Song", "a": "Artist", "al": 0, "n": 3, "d": 1, "ms": 241000, "y": 2001, "g": "Rock", "p": "Artist/Album/03 Song.flac"}]
+  "tracks": [{"id": "9f3c1a0b2d4e", "t": "Song", "a": "Artist", "al": 0, "n": 3, "d": 1, "ms": 241000, "y": 2001, "g": "Rock", "p": "Artist/Album/03 Song.flac", "c": "FLAC", "sr": 44100, "b": 16, "k": 912}]
 }
 ```
 
-`tracks[].al` is an index into `albums`. Albums are by album artist and title (a folder's name for untagged songs), artists by album artist. Order: albums by artist then year then title, tracks by album, disc and track.
+`tracks[].al` is an index into `albums`. `c`, `sr`, `b` and `k` are the codec, sample rate, bits and kbps, as the live state's `track.format`; each is left out when unknown. Albums are by album artist and title (a folder's name for untagged songs), artists by album artist. Order: albums by artist then year then title, tracks by album, disc and track.
 
 `POST /api/library/rescan` looks at the card again (only what changed is read again); it answers `{"ok": true}` at once, and `library` events follow.
 
