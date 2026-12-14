@@ -185,11 +185,23 @@ func TestLibraryAPI(t *testing.T) {
 	// Without gzip, as it is.
 	var lib struct {
 		ETag   string
-		Tracks []struct{ ID, P string }
+		Tracks []struct {
+			ID, P, C string
+			SR, B, K int
+		}
 	}
 	if err := json.NewDecoder(do(h, "GET", "/api/library", "", c, false).Body).Decode(&lib); err != nil ||
 		lib.ETag != etag || len(lib.Tracks) != 3 {
 		t.Fatalf("%v %+v", err, lib)
+	}
+	// each song's format, for an app away from Deck
+	for _, tr := range lib.Tracks {
+		if tr.C == "" || tr.SR == 0 {
+			t.Errorf("no format: %+v", tr)
+		}
+		if strings.HasSuffix(tr.P, ".flac") && (tr.C != "FLAC" || tr.B == 0) {
+			t.Errorf("flac: %+v", tr)
+		}
 	}
 	var folders struct {
 		Path string

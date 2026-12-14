@@ -39,6 +39,11 @@ type jsonTrack struct {
 	Year   int    `json:"y"`
 	Genre  string `json:"g"`
 	Path   string `json:"p"`
+	// the audio format, as /api/events' track.format, for an app that shows it away from Deck
+	Codec string `json:"c,omitempty"`
+	Rate  int    `json:"sr,omitempty"`
+	Bits  int    `json:"b,omitempty"`
+	Kbps  int    `json:"k,omitempty"`
 }
 
 // encode builds GZ and ETag: the ETag is a hash of the JSON without itself, then written into it.
@@ -61,7 +66,8 @@ func (x *Index) encode() {
 		if artist == "" {
 			artist = x.Albums[t.AlbumIndex].Artist
 		}
-		body.Tracks[i] = jsonTrack{t.ID, t.Title, artist, t.AlbumIndex, t.No, t.Disc, t.Ms, t.Year, t.Genre, t.Path}
+		body.Tracks[i] = jsonTrack{t.ID, t.Title, artist, t.AlbumIndex, t.No, t.Disc, t.Ms, t.Year, t.Genre, t.Path,
+			t.Codec, t.SampleRate, t.Bits, t.Kbps}
 	}
 	var raw bytes.Buffer
 	json.NewEncoder(&raw).Encode(body)
