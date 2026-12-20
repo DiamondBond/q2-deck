@@ -2,3 +2,9 @@
 ## explicit; go 1.22
 github.com/DiamondBond/q2-eq-studio/internal/q2
 github.com/DiamondBond/q2-eq-studio/studio
+# github.com/godbus/dbus/v5 v5.2.4
+## explicit; go 1.20
+github.com/godbus/dbus/v5
+# golang.org/x/sys v0.27.0
+## explicit; go 1.18
+golang.org/x/sys/unix
