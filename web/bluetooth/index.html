@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Bluetooth Remote — Deck</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="remote.css">
+<script src="remote.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.svg" alt="" width="38" height="38">
+    <div><b>Deck</b><span id="connection">Bluetooth Remote</span></div>
+    <button id="disconnect" hidden>Disconnect</button>
+  </header>
+
+  <section id="setup">
+    <svg class="device" viewBox="0 0 192 168" aria-hidden="true">
+      <rect x="47" y="4" width="98" height="160" rx="17" fill="var(--case)"/>
+      <rect x="55" y="12" width="82" height="68" rx="10" fill="var(--screen)"/>
+      <path d="M84 36l24 20-12 10V26l12 10-24 20" stroke="var(--case)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+      <circle cx="96" cy="122" r="32" fill="var(--wheel)"/>
+      <circle cx="96" cy="122" r="13" fill="var(--case)"/>
+      <path d="M96 96v5m-3 19v-2l7 4-7 4zm0 24v4m6-4v4m-29-26h6m40 0h6" stroke="var(--screen)" fill="var(--screen)" stroke-linecap="round" stroke-width="1.8"/>
+      <path d="M27 34a18 18 0 0 0 0 24m-11-33a32 32 0 0 0 0 42m149-33a18 18 0 0 1 0 24m11-33a32 32 0 0 1 0 42" fill="none" stroke="var(--muted)" stroke-linecap="round" stroke-width="3"/>
+    </svg>
+    <h1 id="heading">Connect your Q2</h1>
+    <p id="instructions">Turn on Bluetooth on your Q2. Open <strong>Library → Apps → Deck</strong>, press Return to leave the Wi-Fi screen and turn on <strong>Bluetooth Remote</strong>.</p>
+    <button class="primary" id="choose">Choose Q2</button>
+    <form id="pair" hidden>
+      <label for="code">Bluetooth code</label>
+      <input id="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required>
+      <button class="primary">Connect</button>
+    </form>
+  </section>
+
+  <section id="player" hidden>
+    <div class="song">
+      <div>
+        <h1 id="title" dir="auto"></h1>
+        <p id="artist" dir="auto"></p>
+        <p id="album" dir="auto"></p>
+      </div>
+      <button id="heart" aria-label="Favourite" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3S3.5 15.4 3.5 9.2A4.7 4.7 0 0 1 12 6.4a4.7 4.7 0 0 1 8.5 2.8c0 6.2-8.5 11.1-8.5 11.1z"/></svg>
+      </button>
+    </div>
+    <fieldset disabled>
+      <input type="range" id="seek" aria-label="Song position" min="0" step="1" value="0">
+      <div class="time"><span id="elapsed"></span><span id="length"></span></div>
+      <div class="transport">
+        <button id="prev" aria-label="Previous">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5v14l-10-7zm-10 0v14L1 12z"/></svg>
+        </button>
+        <button id="toggle" aria-label="Play">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M6 4v16l14-8z"/></svg>
+        </button>
+        <button id="next" aria-label="Next">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v14l10-7zm10 0v14l10-7z"/></svg>
+        </button>
+      </div>
+      <div class="volume">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zm12 0a4.5 4.5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/></svg>
+        <input type="range" id="volume" aria-label="Volume" min="0" max="100" value="0">
+        <output id="level" for="volume"></output>
+      </div>
+      <div class="modes">
+        <label>Shuffle<select id="shuffle">
+          <option>Off</option><option>Songs</option><option>Songs in Album</option><option>Albums</option><option>Albums &amp; Songs</option>
+        </select></label>
+        <label>Repeat<select id="repeat">
+          <option>One Song</option><option>One Album</option><option>Play All</option><option>Repeat Song</option><option>Repeat Album</option><option>Repeat All</option>
+        </select></label>
+      </div>
+    </fieldset>
+    <p id="output"></p>
+  </section>
+
+  <p id="notice" role="status"></p>
+  <p id="offline"></p>
+</main>
+</body>
+</html>

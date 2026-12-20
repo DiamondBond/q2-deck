@@ -1,0 +1,86 @@
+/* This directory can be served on its own, including from a static HTTPS site. */
+:root {
+  --bg: #f5f5f7; --surface: #fff; --text: #121214; --muted: #63636b;
+  --line: #dedee3; --danger: #bc3426; --ok: #18834a;
+  --case: #252527; --screen: #f0f0f3; --wheel: #46464b;
+  font: 16px/1.45 -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0b0d; --surface: #161618; --text: #f4f4f6; --muted: #a2a2ac;
+    --line: #343438; --danger: #ff897e; --ok: #48ca83;
+    --case: #e5e5e8; --screen: #1c1c1e; --wheel: #bdbdc2;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; color: var(--text); background: var(--bg);
+  display: grid; place-items: center; min-height: 100vh; min-height: 100svh;
+  padding: max(env(safe-area-inset-top), 16px) max(env(safe-area-inset-right), 12px)
+           max(env(safe-area-inset-bottom), 16px) max(env(safe-area-inset-left), 12px);
+}
+main {
+  width: min(100%, 420px); min-width: 0; border-radius: 22px;
+  padding: 16px clamp(16px, 6vw, 28px) 24px; background: var(--surface);
+}
+header, .song, .transport, .volume, .time, .modes label { display: flex; align-items: center; }
+header { gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--line); line-height: 1.25; }
+header b { font-size: 18px; letter-spacing: -.4px; }
+header div, .song div { min-width: 0; flex: 1; }
+#connection { display: block; font-size: 13px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#connection.live { color: var(--ok); }
+button, input, select { color: inherit; font: inherit; accent-color: var(--text); }
+button {
+  cursor: pointer; background: none; border: 0; padding: 0; font-weight: 600;
+  min-height: 44px; min-width: 44px; touch-action: manipulation;
+}
+button:active { opacity: .65; }
+button:disabled, input:disabled, select:disabled { cursor: default; opacity: .45; }
+:focus-visible { outline: 3px solid #487bd5; outline-offset: 3px; }
+#disconnect { font-size: 14px; }
+h1, p { margin: 0; }
+h1 { font-size: clamp(24px, 7vw, 30px); line-height: 1.14; letter-spacing: -.8px; text-wrap: balance; }
+p { color: var(--muted); }
+#setup { text-align: center; }
+.device { width: min(55%, 23vh); min-width: 90px; margin: clamp(15px, 5vh, 40px) auto 22px; display: block; }
+#instructions { margin: 14px auto 0; max-width: 33ch; font-size: 15px; text-wrap: pretty; }
+strong { color: var(--text); font-weight: 600; }
+.primary, #toggle { background: var(--text); color: var(--surface); }
+.primary { display: block; width: 100%; margin-top: 24px; height: 50px; border-radius: 13px; }
+#pair { margin-top: 22px; }
+#pair label { display: block; font-weight: 600; font-size: 14px; }
+#code {
+  display: block; margin: 6px auto 0; padding: 6px 0 6px .28em; width: 100%;
+  border: 1px solid var(--line); border-radius: 12px; color: inherit; background: var(--bg);
+  text-align: center; font-weight: 600; font-size: 28px; letter-spacing: .28em; font-variant-numeric: tabular-nums;
+}
+#pair .primary { margin-top: 12px; }
+#notice, #offline, #output { margin-top: 16px; font-size: 13px; text-align: center; }
+#notice { color: var(--danger); font-size: 14px; }
+p:empty, #player:not([hidden]) ~ #offline { display: none; }
+
+.song { margin: 30px 0 14px; gap: 12px; }
+.song h1, .song p { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.song p { margin-top: 4px; -webkit-line-clamp: 1; }
+#artist { font-size: 17px; }
+#album { font-size: 14px; }
+#player svg { width: 24px; height: 24px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; fill: none; display: block; }
+#heart, .transport button { display: grid; place-items: center; border-radius: 50%; }
+#heart { background: var(--bg); }
+#heart[aria-pressed=true] svg, .transport button svg { fill: currentColor; }
+fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
+input[type=range] { display: block; width: 100%; height: 44px; margin: 0; cursor: pointer; }
+.time { justify-content: space-between; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; margin-top: -8px; }
+.transport { justify-content: center; gap: 8%; margin: 20px 0; }
+.transport button { width: 54px; height: 54px; }
+.transport button svg { width: 30px; height: 30px; }
+#toggle { width: 76px; height: 76px; }
+.volume { gap: 14px; margin-bottom: 18px; }
+#volume { min-width: 0; flex: 1; }
+#level { font-size: 14px; font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
+.modes { background: var(--bg); border-radius: 13px; padding: 0 15px; font-size: 15px; }
+.modes label { justify-content: space-between; }
+.modes label + label { border-top: 1px solid var(--line); }
+select { cursor: pointer; background: transparent; border: 0; height: 48px; max-width: 68%; text-align: right; color: var(--muted); }
+option { background: var(--surface); color: var(--text); }

@@ -184,7 +184,10 @@ function homeGroup(home, reachable, reached, redraw) {
 function awayGroup(home, redraw) {
   if (!isPhone(device())) return null;
   const ios = hotspotButton();
-  const rows = [];
+  const remote = window.isSecureContext || !home?.tailnet?.startsWith('https:') ? '/bluetooth/' : home.tailnet + '/bluetooth/';
+  const rows = [h('a.group-row.group-btn', { href: remote },
+    icon('bluetooth'), h('span.grow', null, h('span.group-label', null, 'Bluetooth Remote'),
+      h('span.group-note', null, 'Open once over HTTPS to control playback without Wi-Fi. Use Chrome on Android or Bluefy on iPhone.')), icon('forward', 'chev'))];
   if (ios) {
     rows.push(h('button.group-row.group-btn.hotspot-btn', { type: 'button', onclick: () => openHotspotGuide().then((d) => d.addEventListener('close', redraw)) },
       icon('hotspot'), h('span.grow', null, 'Hotspot Button'), h('span.group-value', null, hotspotReady() ? 'Ready' : 'Set Up'), icon('forward', 'chev')));

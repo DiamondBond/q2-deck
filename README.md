@@ -12,6 +12,8 @@ A card app for the Shanling Q2. Install it from Q2 Pod's App Store, or unzip `de
 
 ## Using it
 
+For playback without Wi-Fi, use [Bluetooth Remote](#bluetooth-remote).
+
 Open **Deck** on the Q2: it shows a QR code. Scan it with a phone on the same Wi-Fi as the Q2 and the remote opens, signed in. Or type the address under the code into a browser, a phone's or a computer's, and enter the PIN beside it. Return on the Q2 leaves the code; **Open on Your Phone** shows it again. Any number of phones and computers can be open at once, and each follows what the others do.
 
 The first time, Deck reads the card's songs: their tags, length and format, and whether they hold a cover. That takes a while on a big card, and the Q2 shows how far it has got; after that, each start shows the library at once and reads only the songs that changed. A rescan from the page looks again after you copy music to the card.
@@ -21,10 +23,22 @@ The Q2 stays awake for two minutes after the phone last played, paused or turned
 | Q2's row | Says |
 | --- | --- |
 | Open on Your Phone | The address and PIN; shows the QR code |
+| Bluetooth Remote | Let a nearby phone control playback and show its one-time code |
 | Start with Wi-Fi | Q2 Pod starts Deck as the Q2 joins Wi-Fi (on a Q2 Pod that can) |
 | Keep Wi-Fi On | With Start with Wi-Fi on: Smart Wi-Fi leaves Wi-Fi on while Deck runs (Q2 Pod 2.0.0 or later) |
 | Library | How many songs and albums, or how far reading the card has got |
 | No player control | This Q2 Pod can't take the phone's commands: update it |
+
+### Bluetooth Remote
+
+Leave Wi-Fi and the hotspot off. The phone shows the track, artist and album, with play/pause, previous and next, seek, volume, shuffle, repeat and favourite. Sound stays on the Q2’s selected output. Use the full Wi-Fi page for library browsing, covers, the queue and screen control.
+
+1. **Once while online**, open **Settings → Away From Wi-Fi → Bluetooth Remote** on Deck’s Tailscale HTTPS address, or serve the files in [web/bluetooth/](web/bluetooth/) together in a folder on a trusted HTTPS site and open that folder. Use [Chrome on Android](https://developer.chrome.com/docs/capabilities/bluetooth) or a Web Bluetooth browser such as [Bluefy on iPhone](https://apps.apple.com/us/app/bluefy-web-ble-browser/id1492822055). Safari and the Q2’s plain HTTP address can’t open the Bluetooth chooser.
+2. When the page says **Ready offline**, bookmark it in that browser. If the browser can’t save the page, keep the tab open. The controls work without a network once the page is loaded.
+3. Turn on Bluetooth on the Q2 and phone. Open **Library → Apps → Deck** on the Q2, press Return to leave the Wi-Fi screen and switch **Bluetooth Remote** on. If Deck started with Wi-Fi and stopped when you turned Wi-Fi off, open it again from Apps.
+4. Tap **Choose Q2** on the phone, select the Deck name on the Q2, enter the six digits under **Bluetooth Remote** and accept any Bluetooth pairing prompt. The Bluetooth code is separate from the Wi-Fi PIN.
+
+One phone can control Deck over Bluetooth at a time. **Disconnect** gives the Q2 a new code, as does losing the link or going two minutes without a request. Bluetooth Remote is off each time Deck starts. If the switch is missing, check that Q2 Pod offers both `bt` and `player` in `/tmp/q2-addon.caps`. If the Q2 can’t advertise, turn off SyncLink and try again.
 
 ### On your Home Screen
 
@@ -94,7 +108,7 @@ On the card: `.deck/config.json` holds the code's key and the PIN, made the firs
 
 ## Building
 
-`./build.sh` builds `dist/deck.zip` (and `dist/.deck/`, what it holds): static Go for the Q2 (32-bit little-endian MIPS, soft float), the nan2008 ELF flag set and the binary checked by `tools/package.py`, the zip byte-identical from build to build. It needs Go 1.22 or later and Python 3. Outside Go's standard library it uses one module, EQ Studio's editor (its `studio` package), pinned in `go.mod` and kept in `vendor/`, so a build needs no network (`go mod vendor` after changing the pin); the tag readers (`internal/tags`) and the picture scaler (`internal/art`) are Deck's own. `go test ./...` runs the checks; `internal/tags/testdata/make.sh` makes their songs again with ffmpeg.
+`./build.sh` builds `dist/deck.zip` (and `dist/.deck/`, what it holds): static Go for the Q2 (32-bit little-endian MIPS, soft float), the nan2008 ELF flag set and the binary checked by `tools/package.py`, the zip byte-identical from build to build. It needs Go 1.22 or later and Python 3. EQ Studio’s editor, [godbus](https://github.com/godbus/dbus) for BlueZ and their dependencies are pinned in `go.mod` and kept in `vendor/`, so a build needs no network. Run `go mod vendor` after changing a pin. The tag readers (`internal/tags`) and the picture scaler (`internal/art`) are Deck's own. `go test ./...` runs the checks; `internal/tags/testdata/make.sh` makes their songs again with ffmpeg.
 
 On a computer, `-sim` plays a stand-in for Q2 Pod's player, with the songs of a folder of your own ([DEV.md](DEV.md)):
 

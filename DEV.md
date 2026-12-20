@@ -39,6 +39,11 @@ go run . -sim -card ~/Music -dir /tmp/deckdev/.deck -tmp /tmp/deckdev -port 8030
   Home Screen group and Start with Wi-Fi, through two proxies it starts, so neither a LAN IP nor mDNS is
   needed. On `localhost` the page registers its service worker (as on a tailnet's HTTPS address), so
   stopping the simulator under an open page shows the kept page and its banner.
+- `node web-test/bluetooth.mjs` opens `http://localhost:8030/bluetooth/` in Chromium, goes offline,
+  then uses a stand-in Web Bluetooth device for sign-in, playback and disconnect. Set `DECK_URL` to
+  use another port. The page can also run from a static HTTPS directory with no Deck web server.
+  `go test ./...` exercises the Q2 menu and GATT callbacks on a private bus when `dbus-daemon` is
+  installed. Turning on Bluetooth Remote through the simulator’s menu uses the real system BlueZ.
 - With `-sim`, Mixes answer from a stand-in for Mixtape (`internal/sim/mixtape.go`): songs of the
   `-card` folder at random, and **Save as Playlist** writes the `.m3u` into its `_explaylist_data`.
   Without `-sim`, Deck runs the folder's `.mixtape/q2-mixtape`, as on the Q2.

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/DiamondBond/q2-deck/internal/art"
+	"github.com/DiamondBond/q2-deck/internal/ble"
 	"github.com/DiamondBond/q2-deck/internal/library"
 	"github.com/DiamondBond/q2-deck/internal/live"
 	"github.com/DiamondBond/q2-deck/internal/mdns"
@@ -83,6 +84,7 @@ type app struct {
 	status *q2.State
 	lib    *library.Library
 	bridge *player.Bridge
+	bt     *ble.Remote
 	eq     *studio.Bridge // the firmware's live EQ, for EQ Studio's editor (web.go)
 	hub    *live.Hub
 	art    *art.Cache
@@ -184,6 +186,7 @@ func newApp(o options) *app {
 		quit:   make(chan struct{}),
 	}
 	a.bridge = player.New(player.FilesIn(o.tmp, id), a.publish)
+	a.bt = ble.New("Deck "+a.set.ID[:4], a.bluetoothState, a.bluetoothCommand)
 	a.lib = library.New(o.card, filepath.Join(o.dir, "library.cache"), a.libraryChanged)
 	if o.sim {
 		a.sim = sim.New(player.FilesIn(o.tmp, id), &simLibrary{l: a.lib})
@@ -215,6 +218,7 @@ func start(o options) (*app, error) {
 	}
 	a.goRun(a.lib.Run)
 	a.goRun(a.bridge.Run)
+	a.goRun(a.bt.Run)
 	a.goRun(a.art.Run)
 	if a.sim != nil {
 		a.goRun(a.sim.Run)

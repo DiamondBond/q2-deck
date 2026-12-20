@@ -17,6 +17,14 @@ func (a *app) device(req q2spot.Request) q2spot.Reply {
 	a.touch(false)
 	switch req.Op {
 	case "menu":
+	case "bluetooth":
+		if !a.bluetoothCapable() {
+			return q2spot.Fail(q2spot.Unsupported, "Update Q2 Pod for Bluetooth control")
+		}
+		if a.bt.Toggle() {
+			return q2spot.Reply{Message: "Use the Bluetooth code shown here"}
+		}
+		return q2spot.Reply{Message: "Bluetooth remote off"}
 	case "wifi":
 		a.mu.Lock()
 		on := !a.set.WiFi
@@ -51,6 +59,16 @@ func (a *app) device(req q2spot.Request) q2spot.Reply {
 		open.Subtitle = "Connect the Q2 to Wi-Fi first"
 	}
 	rows := []q2spot.Row{open}
+	if a.bluetoothCapable() {
+		if link == "" {
+			rows[0].Subtitle = "Wi-Fi off · Use Bluetooth Remote below"
+		}
+		on, detail := a.bt.Status()
+		rows = append(rows, toggle(a.bridge.Has("switch"), "bluetooth", "Bluetooth Remote", on))
+		if on {
+			rows = append(rows, q2spot.Row{Kind: "info", Title: detail})
+		}
+	}
 	if a.bridge.Has("wifi") {
 		a.mu.Lock()
 		on, keep := a.set.WiFi, a.set.KeepWiFi

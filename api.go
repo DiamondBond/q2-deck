@@ -48,7 +48,7 @@ type cmdBody struct {
 }
 
 // command is body as a firmware request, or the sentence that refuses it.
-func (w *web) command(body cmdBody) (player.Command, string) {
+func (a *app) command(body cmdBody) (player.Command, string) {
 	in := func(p *int, lo, hi int, field string) (int, string) {
 		if p == nil || *p < lo || *p > hi {
 			return 0, fmt.Sprintf("%s is %d to %d", field, lo, hi)
@@ -59,7 +59,7 @@ func (w *web) command(body cmdBody) (player.Command, string) {
 	switch body.Op {
 	case "play", "pause", "toggle", "next", "prev":
 		if body.Op == "play" && body.Tracks != nil {
-			paths, start := w.paths(body.Tracks, body.Start)
+			paths, start := a.paths(body.Tracks, body.Start)
 			if len(paths) == 0 {
 				return player.Command{}, "None of those songs are on the card"
 			}
@@ -70,7 +70,7 @@ func (w *web) command(body cmdBody) (player.Command, string) {
 		if body.Where != "next" && body.Where != "end" {
 			return player.Command{}, "where is next or end"
 		}
-		paths, _ := w.paths(body.Tracks, 0)
+		paths, _ := a.paths(body.Tracks, 0)
 		if len(paths) == 0 {
 			return player.Command{}, "None of those songs are on the card"
 		}
@@ -146,8 +146,8 @@ func (w *web) command(body cmdBody) (player.Command, string) {
 
 // paths are the songs ids name, as paths from the card's root, at most maxList, those not in the
 // library left out; start, an index into ids, becomes an index into them.
-func (w *web) paths(ids []string, start int) ([]string, int) {
-	x := w.a.lib.Index()
+func (a *app) paths(ids []string, start int) ([]string, int) {
+	x := a.lib.Index()
 	var out []string
 	at := 0
 	for i, id := range ids {
@@ -174,26 +174,35 @@ func (w *web) cmd(rw http.ResponseWriter, r *http.Request) {
 		refuse(rw, http.StatusBadRequest, "bad body")
 		return
 	}
-	c, bad := w.command(body)
+	c, bad := w.a.command(body)
 	if bad != "" {
 		refuse(rw, http.StatusBadRequest, bad)
 		return
 	}
-	w.a.touch(true)
-	if c.Input && !w.a.bridge.Has("input") {
-		reply(rw, http.StatusOK, map[string]any{"ok": false, "error": "Update Q2 Pod to drive its screen from the phone"})
-		return
-	}
-	if !w.a.bridge.Capable() {
-		reply(rw, http.StatusOK, map[string]any{"ok": false, "error": "Update Q2 Pod to play from the phone"})
-		return
-	}
-	a := w.a.bridge.Do(c)
-	if !a.OK {
-		reply(rw, http.StatusOK, map[string]any{"ok": false, "error": a.Error})
+	if reason := w.a.send(c); reason != "" {
+		reply(rw, http.StatusOK, map[string]any{"ok": false, "error": reason})
 		return
 	}
 	reply(rw, http.StatusOK, map[string]any{"ok": true, "v": w.a.hub.Version()})
+}
+
+// Both remotes go through the same firmware checks and the same queue of requests.
+func (a *app) send(c player.Command) string {
+	a.touch(true)
+	if c.Input && !a.bridge.Has("input") {
+		return "Update Q2 Pod to drive its screen from the phone"
+	}
+	if !a.bridge.Capable() {
+		return "Update Q2 Pod to play from the phone"
+	}
+	answer := a.bridge.Do(c)
+	if answer.OK {
+		return ""
+	}
+	if answer.Error == "" {
+		return player.ErrNoAnswer.Error()
+	}
+	return answer.Error
 }
 
 type queueItem struct {

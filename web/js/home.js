@@ -198,5 +198,8 @@ export function tailnetOrLocal(target) {
 export function keepOffline() {
   if (!window.isSecureContext || !('serviceWorker' in navigator)) return;
   if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
+  if (navigator.bluetooth?.requestDevice) {
+    navigator.serviceWorker.register('/bluetooth/sw.js').catch(() => {});
+  }
   navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* the page works without */ });
 }

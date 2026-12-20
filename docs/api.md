@@ -229,3 +229,20 @@ There only while [EQ Studio](https://github.com/DiamondBond/q2-eq-studio) is ins
 
 Deck sets and reads the Q2's EQ through `/tmp/q2-deck.eq` and `.eq.done`, as EQ Studio does through its own ([docs/firmware.md](firmware.md)).
 
+## Bluetooth playback
+
+The standalone page in `web/bluetooth/` uses Bluetooth LE directly. Deck advertises service
+`036b6fd3-0010-489c-bbd8-59fd63bd101a` with characteristic `036b6fd3-0011-489c-bbd8-59fd63bd101a`.
+Both reads and writes require an encrypted link.
+
+- Write `code 012345` with the six digits from the Q2, preserving leading zeroes. Ten failures
+  pause sign-in for one minute. Only that device can read or control playback until it writes
+  `bye`, disconnects or goes idle for two minutes.
+- Write one ASCII command with response, at most 20 bytes, without a newline. The commands are
+  `play`, `pause`, `toggle`, `prev`, `next`, `volume N`, `seek N` (milliseconds), `shuffle N`,
+  `repeat N` and `heart N` (0 or 1). The numeric limits match the HTTP player commands.
+- Read after each command and every two seconds while visible. The UTF-8 JSON value fits in 512
+  bytes. A read at offset zero takes a fresh snapshot. Read subsequent offsets from that snapshot.
+  It returns `{"ready":false}` while waiting for the player. Otherwise it includes `ready`, `status`,
+  `title`, `artist`, `album`, `posMs`, `lenMs`, `volume`, `max`, `output`, `shuffle`, `repeat`, `heart`
+  and `error` (the previous command’s error, if any). Long tags are shortened to fit.

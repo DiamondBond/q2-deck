@@ -10,13 +10,13 @@ self.addEventListener('install', () => self.skipWaiting());
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    for (const name of await caches.keys()) if (name !== KEPT) await caches.delete(name);
+    for (const name of await caches.keys()) if (name.startsWith('deck-page-') && name !== KEPT) await caches.delete(name);
     await self.clients.claim();
   })());
 });
 
 const pageFile = (url) => url.origin === self.location.origin && !url.pathname.startsWith('/api/') &&
-  !url.pathname.startsWith('/eq/') && url.pathname !== '/sw.js' && url.pathname !== '/manifest.webmanifest';
+  !url.pathname.startsWith('/bluetooth/') && !url.pathname.startsWith('/eq/') && url.pathname !== '/sw.js' && url.pathname !== '/manifest.webmanifest';
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;

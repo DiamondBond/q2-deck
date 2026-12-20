@@ -108,6 +108,9 @@ function drawCard() {
   else if (ready) buttons.push(h('a.btn.primary.small', { href: runShortcut(HOTSPOT_SHORTCUT), onclick: hotspotPressed }, icon('hotspot'), waitingSince ? 'Again' : 'Turn On Hotspot'));
   else if (ios) buttons.push(h('button.btn.primary.small', { type: 'button', onclick: () => openHotspotGuide() }, icon('hotspot'), 'Set Up Hotspot'));
   else buttons.push(h('button.btn.small', { type: 'button', onclick: () => { waitingSince = Date.now(); hurry(LOOK_MS); drawCard(); } }, 'Hotspot’s On'));
+  if (navigator.bluetooth?.requestDevice && window.isSecureContext) {
+    buttons.push(h('a.btn.small', { href: '/bluetooth/' }, icon('bluetooth'), 'Bluetooth'));
+  }
   card.replaceChildren(
     h('div.lost-text', null, h('b', null, 'Can’t find your Q2'), h('span', null, text)),
     h('div.lost-buttons', null, buttons,
