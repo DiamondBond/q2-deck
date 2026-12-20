@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -178,3 +179,18 @@ func TestMixesSim(t *testing.T) {
 }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
+
+func TestMovedMixtape(t *testing.T) {
+	a, _ := testApp(t, false)
+	t.Setenv("Q2_APP_DIR", a.opts.dir)
+	dir := filepath.Join(a.opts.card, ".q2", "apps", "mixtape")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "q2-mixtape"), []byte("#!/bin/sh\nprintf %s \"$Q2_APP_DIR\"\n"), 0o755)
+	os.WriteFile(filepath.Join(dir, "q2app"), []byte("mix=1\nrelocatable=1\r\n"), 0o644)
+	if !a.hasMixtape() {
+		t.Fatal("missing relocated Mixtape")
+	}
+	if got, err := a.runMix(context.Background(), nil); err != nil || string(got) != dir {
+		t.Fatalf("Mixtape directory %q, %v", got, err)
+	}
+}

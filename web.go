@@ -61,7 +61,7 @@ func newWeb(a *app) http.Handler {
 		refuse(rw, http.StatusNotFound, "There's no such request")
 	}))
 	mux.HandleFunc("GET /api/eq", w.api(func(rw http.ResponseWriter, r *http.Request) {
-		reply(rw, http.StatusOK, map[string]bool{"installed": w.eqInstalled()})
+		reply(rw, http.StatusOK, map[string]bool{"installed": w.eqDir() != ""})
 	}))
 	mux.Handle("/eq/", w.eq())
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
@@ -175,22 +175,56 @@ func (w *web) api(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// eqDir is EQ Studio's folder on the card.
-func (w *web) eqDir() string { return filepath.Join(w.a.opts.card, ".eq-studio") }
+// Look again on each request. The Store can move either app while Deck is running.
+func (a *app) appDir(id string) string {
+	dir := filepath.Join(a.opts.card, ".q2", "apps", id)
+	if info, err := os.Stat(filepath.Join(dir, "q2-"+id)); err == nil && info.Mode().IsRegular() {
+		b, _ := readSmall(filepath.Join(dir, "q2app"), 510)
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.TrimSuffix(line, "\r") == "relocatable=1" {
+				return dir
+			}
+		}
+	}
+	return filepath.Join(a.opts.card, "."+id)
+}
 
-// eqInstalled is whether EQ Studio is installed on the card, looked for each time, so an install
-// from the App Store shows its editor at the page's next load.
-func (w *web) eqInstalled() bool {
-	info, err := os.Stat(filepath.Join(w.eqDir(), "q2-eq-studio"))
-	return err == nil && info.Mode().IsRegular()
+func (w *web) eqDir() string {
+	dir := w.a.appDir("eq-studio")
+	if info, err := os.Stat(filepath.Join(dir, "q2-eq-studio")); err == nil && info.Mode().IsRegular() {
+		return dir
+	}
+	return ""
 }
 
 // eq is EQ Studio's editor under /eq/ (docs/api.md), there only while EQ Studio is installed: its
 // page, its API behind Deck's sign-in, and Deck's PIN for its sign-in screen. The presets are EQ
 // Studio's own presets.json.gz, and the card's EQ folder is the one EQ Studio and the Q2 use.
 func (w *web) eq() http.Handler {
+	// Each handler keeps its own presets directory, also during concurrent requests.
+	old := filepath.Join(w.a.opts.card, ".eq-studio")
+	root := w.eqHandler(old)
+	moved := w.eqHandler(filepath.Join(w.a.opts.card, ".q2", "apps", "eq-studio"))
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		dir := w.eqDir()
+		if dir == "" {
+			refuse(rw, http.StatusNotFound, "There's no such request")
+			return
+		}
+		// The page reads squig.link itself, and shows in Deck's own page, in a frame.
+		rw.Header().Set("Content-Security-Policy", studio.CSP+"; frame-ancestors 'self'")
+		rw.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		if dir == old {
+			root.ServeHTTP(rw, r)
+		} else {
+			moved.ServeHTTP(rw, r)
+		}
+	})
+}
+
+func (w *web) eqHandler(dir string) http.Handler {
 	// The tone file is EQ Studio's: its own binary is the Q2's Tone Generator screen that reads it.
-	s := &studio.Studio{EQ: w.a.eq, Dir: w.eqDir(), Card: w.a.opts.card,
+	s := &studio.Studio{EQ: w.a.eq, Dir: dir, Card: w.a.opts.card,
 		ToneFile: filepath.Join(w.a.opts.tmp, "q2-eq-studio.tone")}
 	page := sync.OnceValue(func() *pageFiles { return loadPage("", studio.Page) }) // read once it's asked for
 	mux := http.NewServeMux()
@@ -206,14 +240,5 @@ func (w *web) eq() http.Handler {
 			h(rw, r)
 		})
 	})
-	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if !w.eqInstalled() {
-			refuse(rw, http.StatusNotFound, "There's no such request")
-			return
-		}
-		// The page reads squig.link itself, and shows in Deck's own page, in a frame.
-		rw.Header().Set("Content-Security-Policy", studio.CSP+"; frame-ancestors 'self'")
-		rw.Header().Set("X-Frame-Options", "SAMEORIGIN")
-		mux.ServeHTTP(rw, r)
-	})
+	return mux
 }

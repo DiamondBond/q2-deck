@@ -22,7 +22,7 @@ import (
 	"github.com/DiamondBond/q2-deck/internal/player"
 )
 
-// Mixes are Mixtape's, when it is on the card: Deck runs its binary, .mixtape/q2-mixtape, with its
+// Mixes are Mixtape's, when it is on the card: Deck runs its binary, q2-mixtape, with its
 // mix verb (q2-mixtape's README, For other apps), which makes them with the code Mixtape's own pages
 // use and prints them as JSON. A mix plays through the player interface as any songs do, and its
 // Save as Playlist is Mixtape's own, so the file is the one Mixtape's page writes. A Mixtape whose
@@ -44,7 +44,7 @@ func (a *app) hasMixtape() bool {
 	if a.sim != nil {
 		return true
 	}
-	dir := filepath.Join(a.opts.card, ".mixtape")
+	dir := a.appDir("mixtape")
 	if _, err := os.Stat(filepath.Join(dir, "q2-mixtape")); err != nil {
 		return false
 	}
@@ -63,7 +63,8 @@ func (a *app) runMix(ctx context.Context, args []string) ([]byte, error) {
 	defer mixOne.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, mixWait)
 	defer cancel()
-	b, err := os.ReadFile(filepath.Join(a.opts.card, ".mixtape", "q2-mixtape"))
+	dir := a.appDir("mixtape")
+	b, err := os.ReadFile(filepath.Join(dir, "q2-mixtape"))
 	if err != nil {
 		return nil, err
 	}
@@ -74,6 +75,7 @@ func (a *app) runMix(ctx context.Context, args []string) ([]byte, error) {
 	}
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, bin, append([]string{"mix"}, args...)...)
+	cmd.Env = append(os.Environ(), "Q2_APP_DIR="+dir)
 	cmd.Stdout = &out
 	cmd.WaitDelay = time.Second // killed, it isn't waited for past this
 	if err := cmd.Start(); err != nil {

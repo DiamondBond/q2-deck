@@ -609,7 +609,16 @@ func TestEQ(t *testing.T) {
 	if rw := do(h, "PUT", "/eq/api/mode", `{"on":true}`, c, true); rw.Code != 503 {
 		t.Errorf("not live: %d", rw.Code)
 	}
-	os.Remove(filepath.Join(eqs, "q2-eq-studio"))
+	moved := filepath.Join(a.opts.card, ".q2", "apps", "eq-studio")
+	os.MkdirAll(filepath.Dir(moved), 0o755)
+	os.WriteFile(filepath.Join(eqs, "q2app"), []byte("relocatable=1\n"), 0o644)
+	if err := os.Rename(eqs, moved); err != nil {
+		t.Fatal(err)
+	}
+	if rw := do(h, "GET", "/eq/presets.json", "", nil, false); rw.Code != 200 || rw.Body.String() != "catalogue" {
+		t.Fatalf("moved presets: %d %s", rw.Code, rw.Body)
+	}
+	os.Remove(filepath.Join(moved, "q2-eq-studio"))
 	if rw := do(h, "GET", "/eq/", "", nil, false); rw.Code != 404 {
 		t.Fatalf("EQ Studio gone: %d", rw.Code)
 	}

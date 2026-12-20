@@ -43,7 +43,7 @@ import (
 const (
 	id      = "deck"
 	name    = "Deck"
-	version = "1.5.1"
+	version = "1.5.2"
 	holdFor = 2 * time.Minute // a command this recent keeps the Q2 out of standby
 )
 
