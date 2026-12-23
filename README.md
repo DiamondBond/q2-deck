@@ -10,6 +10,8 @@ Play [Q2 Pod](https://github.com/DiamondBond/q2-pod) from your phone, tablet or 
 
 A card app for the Shanling Q2. Install it from Q2 Pod's App Store, or unzip `deck.zip` at the card's root (it holds one folder, `.deck`). It then appears in Library → **Apps**.
 
+After Q2 Pod moves Deck, look in `.q2/apps/deck/` for the files listed under `.deck/` below, including `config.json` and the `art/` folder.
+
 ## Using it
 
 For playback without Wi-Fi, use [Bluetooth Remote](#bluetooth-remote).
